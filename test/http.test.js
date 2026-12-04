@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createLocalServer } from '../src/http.js';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 const token='b'.repeat(64);
 test('HTTP local auth and MCP discovery/status',async()=>{
   const server=createLocalServer({status:()=>({state:'mock'})},{token});
@@ -20,4 +23,23 @@ test('HTTP local auth and MCP discovery/status',async()=>{
     const result=await client.callTool({name:'whatsapp_status',arguments:{}});
     assert.equal(JSON.parse(result.content[0].text).state,'mock');
   }finally{await client.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('painel administrativo local exige token e expõe status/ações no loopback', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'darius-admin-'));
+  await writeFile(join(dir, 'index.html'), '<!doctype html><title>Darius</title>');
+  const actions = [];
+  const whatsapp = { status: () => ({ state: 'connected' }), connect: async () => { actions.push('connect'); }, disconnect: () => { actions.push('disconnect'); } };
+  const darius = { status: () => ({ enabled: true }), pause: () => { actions.push('pause'); return {}; }, resume: () => { actions.push('resume'); return {}; }, stop: () => { actions.push('stop'); }, start: () => { actions.push('start'); return {}; } };
+  const server = createLocalServer(whatsapp, { token, darius, adminRoot: dir, version: 'test' });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/admin/api/status`)).status, 401);
+    const page = await fetch(`${base}/admin/`); assert.equal(page.status, 200); assert.match(await page.text(), /Darius/);
+    const status = await fetch(`${base}/admin/api/status`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal((await status.json()).mcp.localOnly, true);
+    const action = await fetch(`${base}/admin/api/action`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ action: 'darius-pause' }) });
+    assert.equal(action.status, 200); assert.deepEqual(actions, ['pause']);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });

@@ -37,6 +37,8 @@ jobs:
           node-version: '24'
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - run: npm run admin:check
+      - run: npm run admin:build
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
       - name: Scan tracked files for accidental credentials

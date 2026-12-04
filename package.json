@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "node --env-file=.env src/http.js",
+    "admin:build": "vite build --config admin/vite.config.ts",
+    "admin:check": "tsc -p admin/tsconfig.json --noEmit",
     "stdio": "node --env-file=.env src/stdio.js",
     "test": "node --test",
     "check": "node --check src/store.js && node --check src/whatsapp.js && node --check src/mcp.js && node --check src/http.js && node --check src/stdio.js && node --check src/config/index.js && node --check src/config/prompts.js && node --check src/core/logger.js && node --check src/darius/activation.js && node --check src/darius/agent.js && node --check src/providers/command.js && node --check src/providers/codex-cli.js && node --check src/providers/chatgpt-web.js && node --check src/providers/router.js && node --check src/queue/serial-queue.js && node --check src/storage/index.js && node --check src/security/index.js && node --check src/whatsapp/index.js && node --check src/mcp/index.js"
@@ -17,6 +19,15 @@
     "@whiskeysockets/baileys": "6.7.24",
     "pino": "9.6.0",
     "qrcode": "1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   }
 }
