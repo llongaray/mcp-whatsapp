@@ -1,42 +1,79 @@
-# mcp-whatsapp — ARAY WhatsApp MCP
+# Aray WhatsApp MCP + Darius
 
-MCP para Codex e futuramente Claude. Reconstrução independente do WhatsApp-Codex: cliente WhatsApp Web não oficial (Baileys), sem Meta Cloud API. Risco de incompatibilidade e restrições da conta; não automatizar disparos em massa. Não é integração oficial.
+Implementação local para Windows e Linux baseada em Baileys, SQLite, MCP SDK,
+Bearer Token local, AES-256-GCM e DPAPI no Windows. Não usa a API oficial da
+Meta e não expõe portas na internet.
 
-## Arquitetura
-- Node.js 24+, SQLite nativo e AES-256-GCM para credenciais, chaves e conteúdo das mensagens; metadados (JID, ID, horário) permanecem em claro.
-- Serviço persistente HTTP em 127.0.0.1:18765/mcp; ponte STDIO para Codex; QR local com token; gateway remoto separado em 127.0.0.1:8765/mcp (opt-in).
-- 15 ferramentas locais, 8 remotas. O gateway remoto não expõe QR, pareamento ou controles de sessão.
-- Allowlist explícita de números E.164 sem +: vazia bloqueia envio e armazenamento de mensagens. Sem envio autônomo, sem leitura de grupos, sem download de anexos recebidos. Só registros recebidos pelo serviço enquanto conectado.
-- Sessão anterior não é importada automaticamente. Não rode dois clientes com a mesma sessão.
+## Modos independentes
 
-## Instalação no Windows
-Clone, instale Node 24, execute npm install e copie .env.example para .env. Gere três segredos independentes executando três vezes:
+- **WhatsApp MCP Server**: transporte STDIO para Codex CLI, Claude Code e
+  outros clientes MCP locais. O transporte HTTP opcional escuta somente em
+  `127.0.0.1` e exige `LOCAL_TOKEN`.
+- **Darius Autonomous Agent**: recebe mensagens privadas que contenham a
+  palavra `Darius` como palavra isolada, mantém sessões independentes por
+  contato por 30 minutos por padrão e responde através do mesmo socket Baileys.
+
+As duas modalidades compartilham uma única instância e uma única sessão do
+WhatsApp. Mensagens sem ativação não são enviadas a provedores de IA. Grupos,
+canais, status, broadcasts e mensagens próprias são ignorados.
+
+## Instalação
+
+No Windows:
+
 ```powershell
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+./scripts/install.ps1
+./scripts/configure.ps1
 ```
-Preencha SESSION_KEY, LOCAL_TOKEN e REMOTE_TOKEN; configure ALLOWED_NUMBERS. Mantenha .env e data sob ACL restrita ao seu usuário Windows e faça backup seguro da chave separadamente. Não publique QR, tokens, logs ou banco. Esta versão usa AES com chave no .env, não DPAPI: migrar para DPAPI antes de exposição permanente.
+
+Preencha `.env` manualmente. Gere valores independentes para `SESSION_KEY` e
+`LOCAL_TOKEN` com `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+`ALLOWED_NUMBERS` controla os envios solicitados via MCP; o Darius usa a
+autorização explícita da ativação privada e não exige cadastro prévio.
+
+Inicie com `./scripts/start.ps1` ou diretamente com `npm start`. Para o STDIO,
+use `npm run stdio` em uma entrada MCP local com caminho absoluto. Os templates
+de configuração para Codex CLI e Claude Code estão em `docs/CLIENTES-MCP.md`;
+eles não são aplicados neste notebook.
+
+## Provedores
+
+O provedor ChatGPT Web é somente um adaptador opcional para um comando local
+explicitamente configurado em `CHATGPT_WEB_COMMAND`. O projeto não lê cookies,
+perfis, tokens ou sessões do navegador. O repositório `codex-chatgpt-web` foi
+avaliado e não foi incorporado porque é automação não oficial do navegador e
+depende de uma sessão autenticada externa.
+
+O fallback Codex CLI usa `codex exec` em modo efêmero, sandbox somente leitura,
+sem configuração MCP herdada e em diretório temporário. O identificador do
+modelo é configurado por `DARIUS_CODEX_MODEL`; não há um nome presumido para
+GPT-5.6 Luna. Se nenhum provedor estiver configurado, o Darius permanece sem
+responder automaticamente.
+
+## Segurança
+
+Credenciais, chaves Baileys, mensagens e sessões Darius são cifradas no SQLite.
+No Windows, DPAPI de usuário adiciona uma camada de proteção; no Linux a
+abstração usa AES-256-GCM com `SESSION_KEY`. O Darius não possui ferramentas,
+acesso a arquivos, terminal ou contexto de outros contatos. O conteúdo recebido
+é delimitado como dado não confiável para reduzir prompt injection.
+
+## Operação
+
+Use `start.ps1`, `stop.ps1`, `restart.ps1`, `update.ps1`, `diagnose.ps1` e
+`uninstall.ps1`. A inicialização automática após login pode ser preparada com
+o script documentado em `docs/WINDOWS.md`, mas não é habilitada neste notebook.
+Não existe modo de exposição pública nesta arquitetura.
+
+## Testes
+
 ```powershell
-npm install
+npm ci
+npm run check
 npm test
-npm start
+npm audit --omit=dev --audit-level=high
 ```
-Configure o MCP STDIO global em ~/.codex/config.toml, usando caminhos absolutos:
-```toml
-[mcp_servers.aray-whatsapp]
-command = "node"
-args = ["--env-file=E:/ARAY-Tools/mcp-whatsapp/.env", "E:/ARAY-Tools/mcp-whatsapp/src/stdio.js"]
-cwd = "E:/ARAY-Tools/mcp-whatsapp"
-```
-Com o serviço iniciado, chame whatsapp_connect e whatsapp_qrcode. Escaneie no WhatsApp Business em dispositivos conectados, depois whatsapp_wait_connection. Reiniciar o serviço e conectar novamente deve restaurar sessão. Não use o QR em ambientes públicos. O endpoint /pair exige Authorization: Bearer LOCAL_TOKEN e devolve PNG (não é página aberta).
 
-## Remote (futuro, desabilitado por padrão)
-Após revisão de segurança: REMOTE_ENABLED=true, configure Cloudflare Tunnel apontando exclusivamente para http://127.0.0.1:8765, nunca para 18765. Exponha somente /mcp em mcp-zap.aray.com.br e aplique Cloudflare Access conforme compatibilidade do cliente. Não exponha portas no roteador. O cliente precisa conseguir fornecer o header Authorization: Bearer REMOTE_TOKEN. Não é OAuth; compatibilidade com ChatGPT/Claude remoto ainda não validada. Rotacione tokens se necessário.
-
-## CI
-GitHub Actions roda instalação, checagem sintática, testes de SQLite, política, socket simulado e descoberta MCP HTTP em Ubuntu e Windows. Nenhum QR real, token, número real ou conexão de WhatsApp é usado. Sem lockfile inicial: gerar e revisar package-lock.json, trocar para npm ci e fixar dependências transitivas antes da release.
-
-## Ferramentas
-whatsapp_status, whatsapp_connect, whatsapp_qrcode, whatsapp_wait_connection, whatsapp_send_message, whatsapp_send_file, whatsapp_send_image, whatsapp_send_audio, whatsapp_read_messages, whatsapp_list_contacts, whatsapp_disconnect, whatsapp_reconnect, whatsapp_agent_status, whatsapp_agent_pause, whatsapp_agent_resume.
-
-## Limitações e revisão
-Base 0.1.0; ainda precisa de validação real de pareamento, restartRequired, mensagens e mídia em aparelho de teste, testes STDIO end-to-end, reconexão e corrupção de credenciais, proteção contra duplicação de envios, retenção do histórico, ACL/DPAPI e instalação como serviço Windows. Não é cópia exata do projeto local antigo; o Named Pipe foi substituído por HTTP loopback autenticado para simplificar os dois transportes. Não habilite o túnel sem revisão.
+Todos os testes usam sockets Baileys simulados, provedores falsos e dados
+sintéticos. Pareamento, reconexão e mensagens reais exigem homologação posterior
+em computador pessoal com conta de teste.

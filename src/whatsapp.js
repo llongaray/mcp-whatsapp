@@ -2,7 +2,8 @@ import * as baileys from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { createHash } from 'node:crypto';
-import { requireAllowed, mediaBytes } from './policy.js';
+import { numberToJid, requireAllowed, mediaBytes } from './policy.js';
+import { SerialQueue } from './queue/serial-queue.js';
 const { BufferJSON, initAuthCreds, proto, DisconnectReason } = baileys;
 const makeSocket=baileys.makeWASocket ?? baileys.default?.default ?? baileys.default;
 const encode=x=>JSON.stringify(x,BufferJSON.replacer);
@@ -35,9 +36,10 @@ export function sqliteAuth(store) {
     saveCreds:()=>store.write([['creds',encode(creds)]])
   };
 }
-export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFactory=sqliteAuth}) {
+export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFactory=sqliteAuth,onIncoming=null}) {
   let socket=null, state='disconnected', qr=null, timer=null, generation=0, paused=false, attempts=0, starting=false;
   const sendsInFlight=new Map();
+  const sendQueue=new SerialQueue({concurrency:4});
   const logger=pino({level:'silent'});
   function status(){return {state,paused,qrAvailable:Boolean(qr),authorizedChats:allowed.size};}
   function cancel(){if(timer)clearTimeout(timer);timer=null;}
@@ -66,44 +68,47 @@ export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFacto
         if(epoch!==generation)return;
         for(const m of messages??[]){
           const jid=m.key?.remoteJid,id=m.key?.id;
-          if(!allowed.has(jid)||!id)continue;
+          if(!jid||!id||m.key?.fromMe||!jid.endsWith('@s.whatsapp.net'))continue;
           const body=m.message?.ephemeralMessage?.message??m.message;
           const text=body?.conversation??body?.extendedTextMessage?.text??body?.imageMessage?.caption??body?.videoMessage?.caption??'';
-          store.saveMessage(jid,id,Number(m.messageTimestamp??0),{fromMe:Boolean(m.key?.fromMe),text:String(text),kind:Object.keys(body??{})[0]??'unknown'});
+          const message={fromMe:false,text:String(text),kind:Object.keys(body??{})[0]??'unknown'};
+          store.saveMessage(jid,id,Number(m.messageTimestamp??0),message);
+          if(text&&onIncoming)void Promise.resolve(onIncoming({jid,number:jid.split('@',1)[0],id,text:String(text),message})).catch(()=>{});
         }
       });
       return status();
     }catch(e){state='error';socket=null;throw e;}finally{starting=false;}
   }
   function disconnect(){++generation;cancel();const old=socket;socket=null;qr=null;state='disconnected';old?.end?.(undefined);return status();}
-  async function send(number,payload){
-    const jid=requireAllowed(number,allowed);
+  async function send(number,payload,{source='mcp'}={}){
+    const jid=source==='darius' ? numberToJid(number) : requireAllowed(number,allowed);
     if(paused)throw Error('Agent paused');
     if(state!=='connected'||!socket)throw Error('WhatsApp not connected');
     const fingerprint=createHash('sha256').update(jid).update(JSON.stringify(payload, (_, value) => Buffer.isBuffer(value) ? value.toString('base64') : value)).digest('hex');
     const previous=sendsInFlight.get(fingerprint);
     if(previous)return previous;
-    const operation=(async()=>{
+    const operation=sendQueue.run(jid,async()=>{
     try{
       const result=await socket.sendMessage(jid,payload);
       if(result?.key?.id)store.saveMessage(jid,result.key.id,Math.floor(Date.now()/1000),{fromMe:true,text:payload.text??payload.caption??'',kind:Object.keys(payload)[0]});
       store.audit('send','ok');return {id:result?.key?.id??null};
     }catch(e){store.audit('send','failed');throw e;}
-    })();
+    });
     sendsInFlight.set(fingerprint,operation);
     try{return await operation;}finally{sendsInFlight.delete(fingerprint);}
   }
   return {
     status,connect,disconnect,
+    setIncomingHandler(handler){onIncoming=handler;return status();},
     async reconnect(){disconnect();return connect();},
     async qrcode(){if(!qr)throw Error('No active QR');return QRCode.toDataURL(qr);},
     async waitConnection(seconds=30){const deadline=Date.now()+Math.min(seconds,60)*1000;while(Date.now()<deadline&&state!=='connected'&&state!=='logged_out')await new Promise(r=>setTimeout(r,250));return status();},
-    sendText:(n,text)=>send(n,{text}),
+    sendText:(n,text,options)=>send(n,{text},options),
     sendMedia:(n,kind,base64,options={})=>{
       const bytes=mediaBytes(base64);
-      if(kind==='image')return send(n,{image:bytes,caption:options.caption??''});
-      if(kind==='audio')return send(n,{audio:bytes,mimetype:options.mime,ptt:false});
-      return send(n,{document:bytes,mimetype:options.mime,fileName:options.filename});
+      if(kind==='image')return send(n,{image:bytes,caption:options.caption??''},options);
+      if(kind==='audio')return send(n,{audio:bytes,mimetype:options.mime,ptt:false},options);
+      return send(n,{document:bytes,mimetype:options.mime,fileName:options.filename},options);
     },
     readMessages:(n,limit)=>store.messages(requireAllowed(n,allowed),limit),
     contacts:()=>store.contacts().filter(c=>allowed.has(c.jid)),

@@ -12,7 +12,8 @@ export function createStore(path, keyHex, { protection = createCredentialProtect
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS auth (id TEXT PRIMARY KEY, value BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS messages (jid TEXT NOT NULL, id TEXT NOT NULL, ts INTEGER NOT NULL, value BLOB NOT NULL, PRIMARY KEY(jid,id));
-    CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, action TEXT NOT NULL, result TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS audit (ts INTEGER NOT NULL, action TEXT NOT NULL, result TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS agent_sessions (jid TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, value BLOB NOT NULL);`);
   function seal(value) {
     const iv=randomBytes(12), cipher=createCipheriv('aes-256-gcm',key,iv);
     const encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
@@ -39,6 +40,16 @@ export function createStore(path, keyHex, { protection = createCredentialProtect
       return db.prepare('SELECT id,ts,value FROM messages WHERE jid=? ORDER BY ts DESC,id DESC LIMIT ?')
         .all(jid,Math.min(100,Math.max(1,limit))).map(r=>({id:r.id,ts:r.ts,...JSON.parse(open(r.value))}));
     },
+    getAgentSession(jid) {
+      const row=db.prepare('SELECT value FROM agent_sessions WHERE jid=?').get(jid);
+      return row ? JSON.parse(open(row.value)) : null;
+    },
+    saveAgentSession(jid,session) {
+      db.prepare('INSERT INTO agent_sessions(jid,updated_at,value) VALUES (?,?,?) ON CONFLICT(jid) DO UPDATE SET updated_at=excluded.updated_at,value=excluded.value')
+        .run(jid,Date.now(),seal(JSON.stringify(session)));
+    },
+    deleteAgentSession(jid) { db.prepare('DELETE FROM agent_sessions WHERE jid=?').run(jid); },
+    agentSessions() { return db.prepare('SELECT jid,updated_at FROM agent_sessions ORDER BY updated_at DESC').all(); },
     contacts() { return db.prepare('SELECT jid,MAX(ts) AS last_seen FROM messages GROUP BY jid ORDER BY last_seen DESC').all(); },
     audit(action,result) { db.prepare('INSERT INTO audit VALUES (?,?,?)').run(Date.now(),action,result); },
     close() { db.close(); }

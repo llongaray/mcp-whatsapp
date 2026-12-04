@@ -22,14 +22,15 @@ export const specs=[
   ['whatsapp_agent_pause','Block outgoing sends',{},true,(w)=>w.pause()],
   ['whatsapp_agent_resume','Allow outgoing sends again',{},true,(w)=>w.resume()]
 ];
-export function buildServer(whatsapp,{admin=false,forward=null}={}){
+export function buildServer(whatsapp,{admin=false,forward=null,darius=null}={}){
   const server=new McpServer({name:'aray-whatsapp',version:'0.1.0'});
   for(const [name,description,inputSchema,adminOnly,fn] of specs){
     if(adminOnly&&!admin)continue;
     server.registerTool(name,{description,inputSchema},async args=>{
       try{
         if(forward)return await forward(name,args);
-        const result=await fn(whatsapp,args??{});
+        const target=darius&&name.startsWith('whatsapp_agent_')?darius:whatsapp;
+        const result=await fn(target,args??{});
         if(name==='whatsapp_qrcode')return {content:[{type:'image',mimeType:'image/png',data:result.split(',')[1]}]};
         return {content:[{type:'text',text:JSON.stringify(result)}]};
       }catch(e){return {isError:true,content:[{type:'text',text:e?.message??'Operation failed'}]};}

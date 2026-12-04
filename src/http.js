@@ -6,8 +6,15 @@ import { createStore } from './store.js';
 import { createWhatsApp } from './whatsapp.js';
 import { allowedJids,equalToken } from './policy.js';
 import { buildServer } from './mcp.js';
+import { readConfig } from './config/index.js';
+import { createDarius } from './darius/agent.js';
+import { ProviderRouter, StaticProvider } from './providers/router.js';
+import { createCodexCliProvider } from './providers/codex-cli.js';
+import { createChatgptWebProvider } from './providers/chatgpt-web.js';
+import { createRotatingLogger } from './core/logger.js';
+import { loadDariusPolicy } from './config/prompts.js';
 
-export function createGateway(whatsapp,{token,admin=false}){
+export function createLocalServer(whatsapp,{token,admin=true,darius=null}){
   if(!/^[0-9a-f]{64}$/i.test(token??''))throw Error('Token must be 64 hex characters');
   return http.createServer(async(req,res)=>{
     const fail=(code,message)=>{if(!res.headersSent)res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:message}));};
@@ -24,7 +31,7 @@ export function createGateway(whatsapp,{token,admin=false}){
       for await(const chunk of req){size+=chunk.length;if(size>8*1024*1024){fail(413,'Body too large');return;}chunks.push(chunk);}
       const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
-      const server=buildServer(whatsapp,{admin});
+      const server=buildServer(whatsapp,{admin,darius});
       res.once('close',()=>{void server.close().catch(()=>{});});
       await server.connect(transport);
       await transport.handleRequest(req,res,body);
@@ -32,20 +39,25 @@ export function createGateway(whatsapp,{token,admin=false}){
   });
 }
 export async function main(){
-  const localToken=process.env.LOCAL_TOKEN,remoteToken=process.env.REMOTE_TOKEN;
-  const remote=process.env.REMOTE_ENABLED==='true';
-  if(remote&&(!remoteToken||remoteToken===localToken))throw Error('Remote requires a different token');
-  const allowed=allowedJids(process.env.ALLOWED_NUMBERS);
-  const store=createStore(resolve(process.env.DATA_DIR??'data','whatsapp.sqlite'),process.env.SESSION_KEY);
+  const config=readConfig();
+  const logger=createRotatingLogger(resolve(config.dataDir,'darius.log'));
+  const allowed=allowedJids(config.allowedNumbers);
+  const store=createStore(resolve(config.dataDir,'whatsapp.sqlite'),process.env.SESSION_KEY);
   const whatsapp=createWhatsApp({store,allowed});
-  const servers=[createGateway(whatsapp,{token:localToken,admin:true})];
-  if(remote)servers.push(createGateway(whatsapp,{token:remoteToken}));
-  const ports=[Number(process.env.LOCAL_PORT??18765),Number(process.env.REMOTE_PORT??8765)];
-  for(let i=0;i<servers.length;i++)await new Promise((resolve,reject)=>{servers[i].once('error',reject);servers[i].listen(ports[i],'127.0.0.1',resolve);});
+  const provider=new ProviderRouter([
+    createChatgptWebProvider(),
+    createCodexCliProvider({model:config.codexModel,reasoningEffort:config.reasoningEffort,timeoutMs:config.providerTimeoutMs}),
+    config.dariusEnabled ? new StaticProvider() : null
+  ],{timeoutMs:config.providerTimeoutMs});
+  const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:config.dariusInactivityMs,policy:loadDariusPolicy()});
+  if(config.dariusEnabled)darius.start();
+  const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.localPort,'127.0.0.1',resolve);});
+  logger.write('info','started',{port:config.localPort,darius:config.dariusEnabled});
   console.error('Aray WhatsApp MCP listening on loopback');
-  if(process.env.AUTO_CONNECT==='true')await whatsapp.connect();
+  if(config.autoConnect)await whatsapp.connect();
   let closing=false;
-  const stop=()=>{if(closing)return;closing=true;whatsapp.disconnect();for(const s of servers)s.close();store.close();};
+  const stop=()=>{if(closing)return;closing=true;logger.write('info','stopping');darius.stop();whatsapp.disconnect();server.close();store.close();};
   process.once('SIGINT',stop);process.once('SIGTERM',stop);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)main().catch(()=>{console.error('Startup failed; verify configuration and ports');process.exitCode=1;});
