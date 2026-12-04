@@ -11,13 +11,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6.0.3
         with:
           # Usa a branch do head no repositório correto e confirma abaixo o SHA
           # efetivamente obtido, evitando validar uma revisão diferente.
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
           fetch-depth: 1
+          persist-credentials: false
       - name: Verify checked revision
         shell: bash
         env:
