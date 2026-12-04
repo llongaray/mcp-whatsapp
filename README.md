@@ -38,11 +38,12 @@ eles não são aplicados neste notebook.
 
 ## Provedores
 
-O provedor ChatGPT Web é somente um adaptador opcional para um comando local
-explicitamente configurado em `CHATGPT_WEB_COMMAND`. O projeto não lê cookies,
-perfis, tokens ou sessões do navegador. O repositório `codex-chatgpt-web` foi
-avaliado e não foi incorporado porque é automação não oficial do navegador e
-depende de uma sessão autenticada externa.
+O provedor ChatGPT Web permanece bloqueado. A investigação do repositório
+`codex-chatgpt-web` identificou automação não oficial de navegador autenticado,
+armazenamento de sessão e dependência da interface Web. Ele não foi incorporado,
+e o projeto não lê cookies, perfis, tokens ou sessões do navegador. Uma
+alternativa futura deverá usar uma API oficial/autorizada, com autenticação
+explícita no computador pessoal.
 
 O fallback Codex CLI usa `codex exec` em modo efêmero, sandbox somente leitura,
 sem configuração MCP herdada e em diretório temporário. O identificador do

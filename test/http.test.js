@@ -11,6 +11,8 @@ test('HTTP local auth and MCP discovery/status',async()=>{
   const client=new Client({name:'ci',version:'1.0.0'});
   try{
     assert.equal((await fetch(url,{method:'POST',body:'{}'})).status,401);
+    const health=await fetch(new URL('/health',url),{headers:{Authorization:'Bearer '+token}});
+    assert.equal(health.status,200);assert.deepEqual(Object.keys(await health.json()),['whatsapp','darius','memory','uptime']);
     await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{Authorization:'Bearer '+token}}}));
     const list=await client.listTools();
     assert.equal(list.tools.length,15);

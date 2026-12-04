@@ -44,8 +44,8 @@ Também informa que o estado do navegador e credenciais de túnel são sensívei
 Conclusão: a integração direta não foi incorporada. Ela exigiria autenticação
 de uma conta real, depende de mudanças da interface Web, amplia a superfície de
 segredos e conflita com a exigência desta aplicação de operar sem sessão de
-navegador e sem serviços adicionais. O projeto possui apenas um adaptador de
-comando opt-in (`CHATGPT_WEB_COMMAND`), que não lê cookies, tokens ou perfis.
+navegador e sem serviços adicionais. O provedor permanece bloqueado; não há
+integração funcional simulada nem leitura de cookies, tokens ou perfis.
 
 O Codex CLI local foi identificado como versão `0.173.0`. A CLI expõe
 `codex exec`, `--model`, `--sandbox` e `--ephemeral`, mas não fornece na ajuda
