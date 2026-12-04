@@ -10,3 +10,5 @@ logs/
 *.key
 *.pfx
 coverage/
+admin/dist/
+test-results/
