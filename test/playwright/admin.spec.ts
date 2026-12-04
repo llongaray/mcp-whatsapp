@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 test('configuração inicial, navegação administrativa e operação sintética', async ({ page }) => {
+  await page.request.post('/admin/api/auth/setup', { data: { password:'synthetic-admin-password', bootstrapSecret:'playwright-bootstrap' } });
   await page.goto('/admin/');
   await page.getByLabel('Senha administrativa').fill('synthetic-admin-password');
-  await page.getByRole('button', { name:'Criar acesso' }).click();
-  await expect(page.getByRole('heading', { name:'O pulso do Darius, em um só lugar.' })).toBeVisible();
+  await page.getByRole('button', { name:'Acessar painel' }).click();
+  await expect(page.getByRole('heading', { name:/pulso do Darius/i })).toBeVisible();
   await page.screenshot({ path:'docs/screenshots/fase-4.1/dashboard-desktop.png', fullPage:true });
   const pages = [['WhatsApp','Aguardando leitura do QR Code'],['Darius','Controle e comportamento'],['Conversas','Selecione um contato'],['Provedores de IA','Estados dos provedores'],['Servidor MCP','15 ferramentas disponíveis'],['Personalidade','Preview seguro'],['Logs e diagnósticos','Eventos locais'],['Configurações','Configuração do Darius']] as const;
   for (const [label, heading] of pages) { await page.getByRole('button', { name:label, exact:true }).click(); await expect(page.getByText(heading, { exact:false })).toBeVisible(); await page.screenshot({ path:`docs/screenshots/fase-4.1/${label.toLowerCase().replaceAll(' ','-')}-desktop.png`, fullPage:true }); }
