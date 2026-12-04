@@ -30,3 +30,7 @@ Branch `develop/reconstruction-audit`, sem push remoto. Esta RC foi validada som
 ## Critério de RC
 
 Não criar tag `v0.1.0-rc.1` enquanto branches/funções permanecerem abaixo das metas, o CI remoto não for aprovado e o isolamento Windows não for homologado. O bundle continua sendo o artefato de transferência.
+
+## Git SHA-256
+
+O repositório local confirma `git rev-parse --show-object-format = sha256`. O GitHub documenta SHA-256 como preview público, incompatível para push/fetch entre repositórios SHA-1 e SHA-256, e informa que a escolha do algoritmo não pode ser alterada depois da criação. Portanto, antes do push pessoal, deve ser criado/verificado um repositório GitHub SHA-256; se o destino já for SHA-1, será necessária uma migração/reconstrução não executada nesta máquina. [Documentação oficial sobre repositórios SHA-256](https://docs.github.com/en/repositories/creating-and-managing-repositories/about-repositories).
