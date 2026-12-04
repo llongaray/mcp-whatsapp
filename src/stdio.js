@@ -1,0 +1,12 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { buildServer } from './mcp.js';
+const token=process.env.LOCAL_TOKEN;
+if(!/^[0-9a-f]{64}$/i.test(token??''))throw Error('Configure LOCAL_TOKEN');
+const client=new Client({name:'aray-whatsapp-stdio',version:'0.1.0'});
+const port=Number(process.env.LOCAL_PORT??18765);
+await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:'+port+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+token}},fetch:(url,init)=>fetch(url,{...init,redirect:'error'})}));
+const server=buildServer(null,{admin:true,forward:(name,args)=>client.callTool({name,arguments:args})});
+await server.connect(new StdioServerTransport());
+process.stdin.once('end',()=>{void client.close();});

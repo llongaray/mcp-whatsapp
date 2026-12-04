@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createStore } from '../src/store.js';
+import { allowedJids,requireAllowed,mediaBytes,equalToken } from '../src/policy.js';
+import { createWhatsApp,sqliteAuth } from '../src/whatsapp.js';
+import { specs } from '../src/mcp.js';
+const key='a'.repeat(64), number='5511999999999', jid=number+'@s.whatsapp.net';
+test('encrypted SQLite auth round-trip and duplicate suppression',async()=>{
+  const s=createStore(':memory:',key);
+  s.write([['x','secret']]);assert.equal(s.get('x'),'secret');
+  const auth=sqliteAuth(s);auth.saveCreds();
+  await auth.state.keys.set({'session':{example:Buffer.from('hello')}});
+  assert.deepEqual((await sqliteAuth(s).state.keys.get('session',['example'])).example,Buffer.from('hello'));
+  s.saveMessage(jid,'id',1,{text:'first'});s.saveMessage(jid,'id',2,{text:'duplicate'});
+  assert.equal(s.messages(jid).length,1);assert.equal(s.messages(jid)[0].text,'first');s.close();
+});
+test('deny by default and reject invalid media',()=>{
+  assert.throws(()=>requireAllowed(number,allowedJids()));
+  assert.equal(requireAllowed(number,allowedJids(number)),jid);
+  assert.throws(()=>mediaBytes('!!!!'));assert.equal(mediaBytes('YQ==').toString(),'a');
+  assert.equal(equalToken('x'.repeat(64),'x'.repeat(64)),true);
+  assert.equal(equalToken('wrong','x'.repeat(64)),false);
+});
+test('mock WhatsApp: QR, incoming, outgoing, pause, disconnect',async()=>{
+  const s=createStore(':memory:',key),ev=new EventEmitter();
+  let sent=0;
+  const w=createWhatsApp({store:s,allowed:allowedJids(number),socketFactory:()=>({ev,end(){},async sendMessage(){sent++;return {key:{id:'out'}};}}),authFactory:()=>({state:{},saveCreds(){}})});
+  await w.connect();ev.emit('connection.update',{qr:'example'});
+  assert.match(await w.qrcode(),/^data:image\/png;base64,/);
+  ev.emit('connection.update',{connection:'open'});
+  ev.emit('messages.upsert',{messages:[{key:{remoteJid:jid,id:'in'},messageTimestamp:1,message:{conversation:'hello'}},{key:{remoteJid:'123@s.whatsapp.net',id:'no'},message:{conversation:'private'}}]});
+  assert.equal(w.readMessages(number,10)[0].text,'hello');
+  await w.sendText(number,'reply');assert.equal(sent,1);
+  w.pause();await assert.rejects(w.sendText(number,'blocked'));assert.equal(sent,1);
+  w.disconnect();assert.equal(w.status().state,'disconnected');s.close();
+});
+test('15 tools; remote has no pairing, disconnect or pause controls',()=>{
+  assert.equal(specs.length,15);assert.equal(specs.filter(x=>!x[3]).length,8);
+  assert.equal(specs.find(x=>x[0]==='whatsapp_qrcode')[3],true);
+});

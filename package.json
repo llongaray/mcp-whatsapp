@@ -1,0 +1,22 @@
+{
+  "name": "aray-whatsapp-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/http.js",
+    "stdio": "node --env-file=.env src/stdio.js",
+    "test": "node --test",
+    "check": "node --check src/store.js && node --check src/whatsapp.js && node --check src/mcp.js && node --check src/http.js && node --check src/stdio.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "6.7.24",
+    "@modelcontextprotocol/sdk": "1.32.0",
+    "zod": "4.2.0",
+    "pino": "9.6.0",
+    "qrcode": "1.5.4"
+  }
+}
