@@ -7,7 +7,7 @@ This pre-release distributes a local WhatsApp MCP server and an optional Darius 
 ### Included
 
 - Windows installer scripts with generated per-installation secrets.
-- Linux installer scripts prepared for platform homologation.
+- Experimental Linux installer scripts retained for community work; Linux is not an officially supported platform.
 - MCP STDIO and loopback HTTP transports.
 - 15 MCP tools with local authorization.
 - Optional MCP-only, MCP+Darius and Darius-only modes.
@@ -21,7 +21,7 @@ Node.js 24+, npm, Git and a user-writable directory. A WhatsApp account is requi
 
 ### Risks and limitations
 
-Baileys is unofficial and WhatsApp platform changes or account restrictions may affect the service. Linux, Claude Code, real WhatsApp pairing, real AI providers and Windows Codex isolation remain pending homologation. ChatGPT Web is blocked. Do not expose the loopback service or commit local secrets.
+Baileys is unofficial and WhatsApp platform changes or account restrictions may affect the service. Linux scripts are experimental and unvalidated. Claude Code, real WhatsApp pairing, real AI providers and Windows Codex isolation remain pending homologation. ChatGPT Web is blocked. Do not expose the loopback service or commit local secrets.
 
 ### Installation
 

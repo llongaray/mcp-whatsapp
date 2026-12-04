@@ -12,7 +12,7 @@ In a cloned checkout, run in PowerShell as the normal user:
 
 The scripts use the checkout directory dynamically, generate independent random secrets and never print them. Open `http://127.0.0.1:18765/admin/`, enter the bootstrap secret from the local setup flow, create the admin password and scan the QR code. Do not copy `.env` to GitHub.
 
-## Linux
+## Linux (experimental, não homologado)
 
 ```bash
 bash scripts/install.sh
@@ -20,7 +20,7 @@ bash scripts/configure.sh
 bash scripts/start.sh
 ```
 
-The Linux scripts use a user-writable checkout, AES-256-GCM credential protection and no system service. Optional user-level autostart is documented in `docs/AGENT-INSTALLATION.md`; it is never enabled automatically.
+The Linux scripts are retained for experimentation and community contribution. They are not officially supported or homologated. Do not treat this path as a production installation.
 
 ## Updating and removal
 

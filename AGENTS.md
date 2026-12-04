@@ -19,6 +19,10 @@ human checkpoint. Agents may automate dependency installation, build,
 diagnostics and local process management, but must not print secrets or read
 browser sessions.
 
+Windows is the only officially supported platform for this release. Linux scripts
+remain experimental and unvalidated; macOS is not supported. Windows installation
+and validation take priority over cross-platform compatibility.
+
 - Responda e documente em PT-BR.
 - Preserve SQLite, AES-256-GCM, DPAPI, package-lock, scripts e testes existentes.
 - A arquitetura é exclusivamente local: localhost, STDIO e conexões de saída

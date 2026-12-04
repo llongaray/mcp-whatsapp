@@ -20,12 +20,20 @@ O agente deve detectar o sistema operacional, escolher uma pasta gravável, exec
 - MCP + Darius.
 - Somente Darius, sem registro no cliente MCP.
 
+## Suporte de plataformas
+
+Atualmente, o Windows é a única plataforma oficialmente suportada.
+
+O suporte a Linux e macOS não faz parte do roadmap atual de desenvolvimento. Os scripts Linux existentes são experimentais e não foram homologados.
+
+Pessoas da comunidade interessadas em apoiar outros sistemas operacionais podem fazer fork do repositório, criar suas próprias branches, implementar melhorias de compatibilidade e enviar pull requests para avaliação.
+
 Consulte [INSTALL.md](INSTALL.md), [SECURITY.md](SECURITY.md) e [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Limitações conhecidas
 
 - Baileys é uma integração não oficial; alterações da plataforma ou restrições de conta podem interromper o funcionamento.
-- A instalação Linux ainda depende de homologação completa.
+- Os scripts Linux são experimentais e não foram homologados; Linux e macOS não são oficialmente suportados nesta versão.
 - O registro no Claude Code depende da disponibilidade e homologação do cliente.
 - ChatGPT Web permanece bloqueado por não existir integração autorizada validada.
 - O Codex como provedor autônomo permanece bloqueado até comprovação de isolamento efetivo do sistema operacional.

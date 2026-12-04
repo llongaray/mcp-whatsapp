@@ -30,9 +30,17 @@ Instale e configure o MCP WhatsApp disponível em https://github.com/llongaray/m
 - MCP + Darius: enables autonomous conversations only after an operational, authorized provider and safety requirements are met.
 - Darius only: runs the agent without registering MCP in a client.
 
+## Platform Support
+
+Windows is currently the only officially supported platform.
+
+Linux and macOS support are not part of the current development roadmap. Existing Linux scripts are experimental and have not been validated.
+
+Community members interested in supporting additional operating systems are welcome to fork the repository, create their own branches, implement compatibility improvements and submit pull requests for review.
+
 ## Manual installation
 
-Requirements: Node.js 24+, npm, Git and a user-writable directory. Windows users can run `scripts/install.ps1` and `scripts/configure.ps1`; Linux users can run `bash scripts/install.sh` and `bash scripts/configure.sh`. Start with the corresponding `start` script and open the printed localhost URL. The first panel access requires the generated one-time bootstrap secret, a new admin password and explicit QR pairing.
+Requirements: Windows 10/11, Node.js 24+, npm, Git and a user-writable directory. Run `scripts/install.ps1` and `scripts/configure.ps1` in PowerShell as a normal user. The first panel access requires the generated one-time bootstrap secret, a new admin password and explicit QR pairing.
 
 See [INSTALL.md](INSTALL.md), [README.pt-BR.md](README.pt-BR.md) and [docs/AGENT-INSTALLATION.md](docs/AGENT-INSTALLATION.md).
 
@@ -43,7 +51,7 @@ The service binds to loopback only. Admin cookies, CSRF, AES-256-GCM SQLite prot
 ## Known limitations
 
 - Baileys is an unofficial WhatsApp integration; platform changes or account restrictions can interrupt operation.
-- Linux installation remains pending full platform homologation.
+- Linux scripts are experimental and have not been validated; Linux and macOS are not officially supported in this release.
 - Claude Code registration remains pending client availability and homologation.
 - ChatGPT Web is blocked because no authorized integration has been validated.
 - Codex as an autonomous provider remains blocked until effective OS-level isolation is proven.
