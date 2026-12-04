@@ -6,12 +6,18 @@ Local-first WhatsApp MCP server and optional Darius autonomous agent. Each insta
 
 Baileys is an unofficial WhatsApp integration. This project is not affiliated with WhatsApp, Meta, OpenAI or Anthropic. Platform changes, usage restrictions or account blocks can affect operation.
 
-## Install with your AI coding agent
+## Install with Codex CLI
 
-Copy one of these prompts into Codex CLI, Claude Code or another compatible local agent:
+Copy this prompt into Codex CLI, or adapt it for Claude Code or another compatible local agent:
 
 ```text
 Install and configure the MCP WhatsApp available at https://github.com/llongaray/mcp-whatsapp. First read AGENTS.md and docs/AGENT-INSTALLATION.md. Detect my OS, choose a user-writable installation directory, run the supported installer, generate local secrets without displaying them, build the panel, start the loopback service, register aray-whatsapp in this client only after showing me the command, and run diagnostics. Do not access credentials, real WhatsApp accounts or external services without asking. Stop and ask me to create the admin password and scan the WhatsApp QR code.
+```
+
+The official installation prompt is:
+
+```text
+Clone https://github.com/llongaray/mcp-whatsapp, read AGENTS.md and docs/AGENT-INSTALLATION.md, install the application on my computer, configure my local WhatsApp instance and register it as a global MCP server in Codex CLI. Preserve my existing configurations and guide me through the WhatsApp QR Code pairing process.
 ```
 
 ```text
@@ -33,6 +39,16 @@ See [INSTALL.md](INSTALL.md), [README.pt-BR.md](README.pt-BR.md) and [docs/AGENT
 ## Security and privacy
 
 The service binds to loopback only. Admin cookies, CSRF, AES-256-GCM SQLite protection, Windows DPAPI and portable encrypted backups are local controls. No default password or shared token exists. Darius ignores non-activated private messages, groups and its own messages. Read [SECURITY.md](SECURITY.md).
+
+## Known limitations
+
+- Baileys is an unofficial WhatsApp integration; platform changes or account restrictions can interrupt operation.
+- Linux installation remains pending full platform homologation.
+- Claude Code registration remains pending client availability and homologation.
+- ChatGPT Web is blocked because no authorized integration has been validated.
+- Codex as an autonomous provider remains blocked until effective OS-level isolation is proven.
+- This is pre-release `0.1.0-rc.1`, not a production or stable release.
+- User installations are independent; no computer, account, credential or infrastructure owned by the repository owner participates in their operation.
 
 ## Development
 
