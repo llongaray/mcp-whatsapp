@@ -16,21 +16,25 @@ function validPassword(password, stored) {
 function cookies(header = '') { return Object.fromEntries(header.split(';').map(item => item.trim().split('=').map(decodeURIComponent)).filter(pair => pair.length === 2)); }
 function cookie(name, value, maxAge) { return `${name}=${encodeURIComponent(value)}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=${maxAge}`; }
 
-export function createAdminSession({ store, ttlMs = TTL_MS, bootstrapSecret = '' } = {}) {
+export function createAdminSession({ store, ttlMs = TTL_MS, bootstrapSecret = '', bootstrapTtlMs = 15 * 60 * 1000 } = {}) {
   const sessions = new Map();
   const attempts = new Map();
+  const bootstrapExpiresAt = Date.now() + bootstrapTtlMs;
+  let bootstrapUsed = false;
   const getPassword = () => store?.get(PASSWORD_KEY) ?? null;
   const limited = ip => {
     const now = Date.now(); const recent = (attempts.get(ip) ?? []).filter(time => now - time < 60_000);
     if (recent.length >= 8) return true; recent.push(now); attempts.set(ip, recent); return false;
   };
   const setup = (password, suppliedSecret) => {
-    if (getPassword()) throw Error('Admin authentication is already configured');
+    if (getPassword() || bootstrapUsed) throw Error('Admin authentication is already configured');
+    if (Date.now() >= bootstrapExpiresAt) throw Object.assign(Error('Bootstrap secret expired'), { statusCode: 410 });
     const expected=Buffer.from(String(bootstrapSecret)), actual=Buffer.from(String(suppliedSecret??''));
     if (!bootstrapSecret || expected.length!==actual.length || !timingSafeEqual(expected,actual)) throw Object.assign(Error('Invalid or unavailable bootstrap secret'), { statusCode: 403 });
     if (typeof password !== 'string' || password.length < 12) throw Error('Admin password must contain at least 12 characters');
     if (!store?.write) throw Error('Encrypted admin storage is unavailable');
     store.write([[PASSWORD_KEY, digest(password)]]);
+    bootstrapUsed = true;
     return { configured: true };
   };
   const invalidateAll = () => sessions.clear();
@@ -49,7 +53,7 @@ export function createAdminSession({ store, ttlMs = TTL_MS, bootstrapSecret = ''
     session.expiresAt = Date.now() + ttlMs; return true;
   };
   const logout = req => { const id = cookies(req.headers.cookie)[COOKIE]; sessions.delete(id); return cookie(COOKIE, '', 0); };
-  const status = () => ({ configured: Boolean(getPassword()), ttlMinutes: Math.floor(ttlMs / 60_000) });
+  const status = () => ({ configured: Boolean(getPassword()), setupRequired: !getPassword() && !bootstrapUsed && Date.now() < bootstrapExpiresAt, bootstrapExpiresAt, ttlMinutes: Math.floor(ttlMs / 60_000) });
   return { setup, login, authenticate, logout, status, invalidateAll, changePassword, cookieName: COOKIE };
 }
 

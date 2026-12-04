@@ -26,7 +26,8 @@ No Windows:
 ./scripts/configure.ps1
 ```
 
-Preencha `.env` manualmente. Gere valores independentes para `SESSION_KEY` e
+`configure.ps1` gera `SESSION_KEY`, `LOCAL_TOKEN` e `ADMIN_BOOTSTRAP_SECRET` com
+RNG criptográfico sem exibir os valores. Gere valores independentes para `SESSION_KEY` e
 `LOCAL_TOKEN` com `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 `ALLOWED_NUMBERS` controla os envios solicitados via MCP; o Darius usa a
 autorização explícita da ativação privada e não exige cadastro prévio.
@@ -54,7 +55,8 @@ responder automaticamente.
 ## Segurança
 
 O painel administrativo local é servido em `/admin/` pelo mesmo processo e não
-usa o token MCP no navegador. Na primeira abertura, ele cria uma senha local
+usa o token MCP no navegador. Na primeira abertura, informe o segredo temporário
+gerado pelo instalador e crie/ confirme uma senha local;
 armazenada cifrada no SQLite; as sessões seguintes usam cookie HttpOnly,
 SameSite=Strict, CSRF e expiração. Em HTTP loopback o cookie não recebe
 `Secure`, pois não há TLS; Host e Origin continuam restritos ao loopback.

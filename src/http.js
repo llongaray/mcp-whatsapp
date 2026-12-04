@@ -94,6 +94,12 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRo
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
       return res.end(JSON.stringify({whatsapp:whatsapp.status?.()??null,darius:darius?.status?.()??null,mcp:{transport:'Streamable HTTP + STDIO',endpoint:'/mcp',tools:15,localOnly:true},application:{version,node:process.version},updatedAt:new Date().toISOString()}));
     }
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/wizard'){
+      const saved=store?.getSetting?.('wizard');const progress=saved?JSON.parse(saved):{};const providerStatus=darius?.status?.().providers??[];const operational=providerStatus.some(item=>item.healthy&&item.name==='openai-api');return res.end(JSON.stringify({progress,steps:{administration:Boolean(adminAuth.status().configured),whatsapp:whatsapp.status?.().state==='connected',providers:operational,darius:Boolean(darius?.status?.().enabled),mcp:true,diagnostics:true},optional:['whatsapp','providers','darius']}));
+    }
+    if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/wizard'){
+      try{const body=await readJson();if(!body||typeof body.progress!=='object')throw Error('Invalid wizard progress');store?.setSetting?.('wizard',body.progress);return res.end(JSON.stringify({ok:true,progress:body.progress}));}catch(error){return fail(400,error.message);}
+    }
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/qr'){
       try{const png=Buffer.from((await whatsapp.qrcode()).split(',')[1],'base64');res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store'});return res.end(png);}catch{return fail(409,'No active QR');}
     }
@@ -152,11 +158,12 @@ export async function main(){
   const provider=new ProviderRouter([
     createChatgptWebProvider(),
     createCodexCliProvider({model:config.codexModel,reasoningEffort:config.reasoningEffort,codexHome:config.codexHome,isolationAck:config.codexIsolationAck,timeoutMs:config.providerTimeoutMs}),
-    config.openaiApiKey ? createOpenAIProvider({apiKey:config.openaiApiKey,model:config.openaiModel,timeoutMs:config.providerTimeoutMs}) : (config.dariusEnabled ? new StaticProvider() : null)
+    config.openaiApiKey ? createOpenAIProvider({apiKey:config.openaiApiKey,model:config.openaiModel,timeoutMs:config.providerTimeoutMs}) : (config.dariusEnabled && config.codexIsolationAck && config.codexModel ? new StaticProvider() : null)
   ],{timeoutMs:config.providerTimeoutMs});
   const savedDarius=store.getSetting('darius');const persisted=savedDarius?JSON.parse(savedDarius):{};
-  const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:persisted.inactivityMs??config.dariusInactivityMs,maxTurns:persisted.maxTurns??config.maxTurns,maxContextChars:persisted.maxContextChars??config.maxContextChars,maxInboundChars:persisted.maxInboundChars??config.maxInboundChars,rateLimitPerMinute:persisted.rateLimitPerMinute??config.rateLimitPerMinute,concurrency:persisted.concurrency??4,policy:loadDariusPolicy()});
-  if(config.dariusEnabled)darius.start();
+  const dariusEnabled=config.dariusEnabled && Boolean(config.openaiApiKey || (config.codexIsolationAck && config.codexModel));
+  const darius=createDarius({store,whatsapp,provider,enabled:dariusEnabled,inactivityMs:persisted.inactivityMs??config.dariusInactivityMs,maxTurns:persisted.maxTurns??config.maxTurns,maxContextChars:persisted.maxContextChars??config.maxContextChars,maxInboundChars:persisted.maxInboundChars??config.maxInboundChars,rateLimitPerMinute:persisted.rateLimitPerMinute??config.rateLimitPerMinute,concurrency:persisted.concurrency??4,policy:loadDariusPolicy()});
+  if(dariusEnabled)darius.start();
   const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius,store,dataDir:config.dataDir,adminRoot:resolve('admin/dist'),version:'0.1.0',adminAuth:createAdminSession({store,bootstrapSecret:config.adminBootstrapSecret})});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.localPort,'127.0.0.1',resolve);});
   logger.write('info','started',{port:config.localPort,darius:config.dariusEnabled});

@@ -1,6 +1,6 @@
 {
   "name": "aray-whatsapp-mcp",
-  "version": "0.1.0",
+  "version": "0.1.0-rc.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,7 @@
     "admin:check": "tsc -p admin/tsconfig.json --noEmit",
     "test:e2e": "playwright test",
     "stdio": "node --env-file=.env src/stdio.js",
-    "test": "node --test test/core.test.js test/darius.test.js test/http.test.js test/phase3.test.js test/phase41.test.js test/phase42.test.js",
+    "test": "node --test test/core.test.js test/darius.test.js test/http.test.js test/phase3.test.js test/phase41.test.js test/phase42.test.js test/phase43.test.js",
     "check": "node --check src/store.js && node --check src/whatsapp.js && node --check src/mcp.js && node --check src/http.js && node --check src/stdio.js && node --check src/config/index.js && node --check src/config/prompts.js && node --check src/core/logger.js && node --check src/darius/activation.js && node --check src/darius/agent.js && node --check src/providers/command.js && node --check src/providers/codex-cli.js && node --check src/providers/chatgpt-web.js && node --check src/providers/router.js && node --check src/queue/serial-queue.js && node --check src/storage/index.js && node --check src/security/index.js && node --check src/whatsapp/index.js && node --check src/mcp/index.js"
   },
   "dependencies": {

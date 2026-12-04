@@ -6,7 +6,7 @@ import { createAdminSession, adminSecurityHeaders } from '../src/security/admin-
 test('sessão administrativa usa cookie HttpOnly, CSRF e expiração', () => {
   const store = createStore(':memory:', 'd'.repeat(64));
   const auth = createAdminSession({ store, ttlMs: 20, bootstrapSecret: 'synthetic-bootstrap' });
-  assert.deepEqual(auth.status(), { configured: false, ttlMinutes: 0 });
+  assert.equal(auth.status().configured, false); assert.equal(auth.status().setupRequired, true);
   auth.setup('synthetic-admin-password', 'synthetic-bootstrap');
   const login = auth.login('synthetic-admin-password');
   assert.match(login.cookie, /HttpOnly/); assert.match(login.cookie, /SameSite=Strict/); assert.match(login.cookie, /Max-Age/);
@@ -29,4 +29,9 @@ test('headers administrativos impedem framing, MIME sniffing e fontes externas',
   adminSecurityHeaders(response);
   assert.match(values.get('Content-Security-Policy'), /font-src 'self'/);
   assert.equal(values.get('X-Frame-Options'), 'DENY'); assert.equal(values.get('X-Content-Type-Options'), 'nosniff');
+});
+
+test('bootstrap expira, é de uso único e troca de senha invalida sessões', async () => {
+  const store=createStore(':memory:','f'.repeat(64));const auth=createAdminSession({store,bootstrapSecret:'synthetic-bootstrap',bootstrapTtlMs:5});await new Promise(resolve=>setTimeout(resolve,10));assert.throws(()=>auth.setup('synthetic-admin-password','synthetic-bootstrap'),/expired/);store.close();
+  const nextStore=createStore(':memory:','a'.repeat(64));const next=createAdminSession({store:nextStore,bootstrapSecret:'synthetic-bootstrap'});next.setup('synthetic-admin-password','synthetic-bootstrap');const login=next.login('synthetic-admin-password');assert.equal(next.changePassword('synthetic-admin-password','synthetic-admin-password-2').changed,true);assert.equal(next.authenticate({headers:{cookie:login.cookie.split(';')[0]}}),false);assert.throws(()=>next.setup('another-password','synthetic-bootstrap'),/configured/);nextStore.close();
 });
