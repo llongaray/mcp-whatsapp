@@ -76,13 +76,14 @@ export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFacto
           else if(!onIncoming)store.saveMessage(jid,id,Number(m.messageTimestamp??0),message);
         }
       });
+      s.ev.on('messages.update',updates=>{for(const update of updates??[]){const jid=update.key?.remoteJid,id=update.key?.id;if(!jid||!id||!update.update?.status)continue;const status={0:'failed',1:'queued',2:'sent',3:'delivered',4:'read',5:'read'}[Number(update.update.status)]??'unknown';store.updateMessageStatus?.(jid,id,status);}});
       return status();
     }catch(e){state='error';socket=null;throw e;}finally{starting=false;}
   }
   function disconnect(){++generation;cancel();const old=socket;socket=null;qr=null;state='disconnected';old?.end?.(undefined);return status();}
   function unlink(){disconnect();store.deleteWhatsAppAuth?.();state='disconnected';return status();}
   async function send(number,payload,{source='mcp'}={}){
-    const jid=source==='darius' ? numberToJid(number) : requireAllowed(number,allowed);
+    const jid=(source==='darius'||source==='admin') ? numberToJid(number) : requireAllowed(number,allowed);
     if(paused)throw Error('Agent paused');
     if(state!=='connected'||!socket)throw Error('WhatsApp not connected');
     const fingerprint=createHash('sha256').update(jid).update(JSON.stringify(payload, (_, value) => Buffer.isBuffer(value) ? value.toString('base64') : value)).digest('hex');
@@ -91,7 +92,7 @@ export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFacto
     const operation=sendQueue.run(jid,async()=>{
     try{
       const result=await socket.sendMessage(jid,payload);
-      if(result?.key?.id)store.saveMessage(jid,result.key.id,Math.floor(Date.now()/1000),{fromMe:true,text:payload.text??payload.caption??'',kind:Object.keys(payload)[0]});
+      if(result?.key?.id)store.saveMessage(jid,result.key.id,Math.floor(Date.now()/1000),{fromMe:true,text:payload.text??payload.caption??'',kind:Object.keys(payload)[0],status:'sent',origin:source});
       store.audit('send','ok');return {id:result?.key?.id??null};
     }catch(e){store.audit('send','failed');throw e;}
     });

@@ -16,7 +16,7 @@ function validPassword(password, stored) {
 function cookies(header = '') { return Object.fromEntries(header.split(';').map(item => item.trim().split('=').map(decodeURIComponent)).filter(pair => pair.length === 2)); }
 function cookie(name, value, maxAge) { return `${name}=${encodeURIComponent(value)}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=${maxAge}`; }
 
-export function createAdminSession({ store, ttlMs = TTL_MS } = {}) {
+export function createAdminSession({ store, ttlMs = TTL_MS, bootstrapSecret = '' } = {}) {
   const sessions = new Map();
   const attempts = new Map();
   const getPassword = () => store?.get(PASSWORD_KEY) ?? null;
@@ -24,13 +24,17 @@ export function createAdminSession({ store, ttlMs = TTL_MS } = {}) {
     const now = Date.now(); const recent = (attempts.get(ip) ?? []).filter(time => now - time < 60_000);
     if (recent.length >= 8) return true; recent.push(now); attempts.set(ip, recent); return false;
   };
-  const setup = password => {
+  const setup = (password, suppliedSecret) => {
     if (getPassword()) throw Error('Admin authentication is already configured');
+    const expected=Buffer.from(String(bootstrapSecret)), actual=Buffer.from(String(suppliedSecret??''));
+    if (!bootstrapSecret || expected.length!==actual.length || !timingSafeEqual(expected,actual)) throw Object.assign(Error('Invalid or unavailable bootstrap secret'), { statusCode: 403 });
     if (typeof password !== 'string' || password.length < 12) throw Error('Admin password must contain at least 12 characters');
     if (!store?.write) throw Error('Encrypted admin storage is unavailable');
     store.write([[PASSWORD_KEY, digest(password)]]);
     return { configured: true };
   };
+  const invalidateAll = () => sessions.clear();
+  const changePassword = (password, nextPassword) => { if (!validPassword(password, getPassword())) throw Object.assign(Error('Invalid admin credentials'), { statusCode: 401 }); if (typeof nextPassword !== 'string' || nextPassword.length < 12) throw Error('Admin password must contain at least 12 characters'); store.write([[PASSWORD_KEY, digest(nextPassword)] ]); invalidateAll(); return { changed: true }; };
   const login = (password, ip = 'loopback') => {
     if (limited(ip)) throw Object.assign(Error('Too many authentication attempts'), { statusCode: 429 });
     if (!getPassword() || !validPassword(password, getPassword())) throw Object.assign(Error('Invalid admin credentials'), { statusCode: 401 });
@@ -46,7 +50,7 @@ export function createAdminSession({ store, ttlMs = TTL_MS } = {}) {
   };
   const logout = req => { const id = cookies(req.headers.cookie)[COOKIE]; sessions.delete(id); return cookie(COOKIE, '', 0); };
   const status = () => ({ configured: Boolean(getPassword()), ttlMinutes: Math.floor(ttlMs / 60_000) });
-  return { setup, login, authenticate, logout, status, cookieName: COOKIE };
+  return { setup, login, authenticate, logout, status, invalidateAll, changePassword, cookieName: COOKIE };
 }
 
 export function adminSecurityHeaders(res) {

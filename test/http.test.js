@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createLocalServer } from '../src/http.js';
 import { createStore } from '../src/store.js';
+import { createAdminSession } from '../src/security/admin-session.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -33,7 +34,7 @@ test('painel administrativo local exige token e expõe status/ações no loopbac
   const whatsapp = { status: () => ({ state: 'connected' }), connect: async () => { actions.push('connect'); }, disconnect: () => { actions.push('disconnect'); } };
   const darius = { status: () => ({ enabled: true }), pause: () => { actions.push('pause'); return {}; }, resume: () => { actions.push('resume'); return {}; }, stop: () => { actions.push('stop'); }, start: () => { actions.push('start'); return {}; } };
   const store = createStore(':memory:', 'c'.repeat(64));
-  const server = createLocalServer(whatsapp, { token, darius, store, adminRoot: dir, version: 'test' });
+  const server = createLocalServer(whatsapp, { token, darius, store, adminRoot: dir, version: 'test', adminAuth: createAdminSession({ store, bootstrapSecret: 'synthetic-bootstrap' }) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
@@ -41,7 +42,7 @@ test('painel administrativo local exige token e expõe status/ações no loopbac
     assert.equal((await fetch(`${base}/admin/api/status`, { headers: { Authorization: `Bearer ${token}` } })).status, 401);
     const page = await fetch(`${base}/admin/`); assert.equal(page.status, 200); assert.match(await page.text(), /Darius/);
     const password = 'synthetic-admin-password';
-    const setup = await fetch(`${base}/admin/api/auth/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+    const setup = await fetch(`${base}/admin/api/auth/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password, bootstrapSecret: 'synthetic-bootstrap' }) });
     assert.equal(setup.status, 201);
     const login = await fetch(`${base}/admin/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
     const csrf = (await login.json()).csrf; const cookie = login.headers.get('set-cookie');

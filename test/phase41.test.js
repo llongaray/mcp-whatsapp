@@ -5,9 +5,9 @@ import { createAdminSession, adminSecurityHeaders } from '../src/security/admin-
 
 test('sessão administrativa usa cookie HttpOnly, CSRF e expiração', () => {
   const store = createStore(':memory:', 'd'.repeat(64));
-  const auth = createAdminSession({ store, ttlMs: 20 });
+  const auth = createAdminSession({ store, ttlMs: 20, bootstrapSecret: 'synthetic-bootstrap' });
   assert.deepEqual(auth.status(), { configured: false, ttlMinutes: 0 });
-  auth.setup('synthetic-admin-password');
+  auth.setup('synthetic-admin-password', 'synthetic-bootstrap');
   const login = auth.login('synthetic-admin-password');
   assert.match(login.cookie, /HttpOnly/); assert.match(login.cookie, /SameSite=Strict/); assert.match(login.cookie, /Max-Age/);
   const req = { headers: { cookie: login.cookie.split(';')[0], 'x-csrf-token': login.csrf } };

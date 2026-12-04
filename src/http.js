@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { extname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -13,13 +14,15 @@ import { createDarius } from './darius/agent.js';
 import { ProviderRouter, StaticProvider } from './providers/router.js';
 import { createCodexCliProvider } from './providers/codex-cli.js';
 import { createChatgptWebProvider } from './providers/chatgpt-web.js';
+import { createOpenAIProvider } from './providers/openai-api.js';
 import { createRotatingLogger } from './core/logger.js';
 import { loadDariusPolicy } from './config/prompts.js';
 import { adminSecurityHeaders, createAdminSession } from './security/admin-session.js';
+import { backupBytes, createBackup, parseBackup, restoreBackup } from './storage/backup.js';
 
 const mimeTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon'};
 
-export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRoot=null,version='0.1.0',store=null,adminAuth=createAdminSession({ store })}={}){
+export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRoot=null,version='0.1.0',store=null,dataDir='data',adminAuth=createAdminSession({ store, bootstrapSecret: process.env.ADMIN_BOOTSTRAP_SECRET??'' })}={}){
   if(!/^[0-9a-f]{64}$/i.test(token??''))throw Error('Token must be 64 hex characters');
   return http.createServer(async(req,res)=>{
     adminSecurityHeaders(res);
@@ -31,18 +34,21 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRo
     const isAdminApi=admin&&url.pathname.startsWith('/admin/api/');
     const isAdminAsset=admin&&adminRoot&&!isAdminApi&&(url.pathname==='/admin'||url.pathname.startsWith('/admin/'));
     const isAdminAuth=isAdminApi&&url.pathname.startsWith('/admin/api/auth/');
-    const readJson=async()=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');};
+    const readJson=async(maxBytes=1_000_000)=>{const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw Object.assign(Error('Request body too large'),{statusCode:413});chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');};
     if(url.pathname!=='/mcp'&&url.pathname!=='/health'&&!(admin&&url.pathname==='/pair')&&!isAdminApi&&!isAdminAsset)return fail(404,'Not found');
     if(!isAdminAsset&&!isAdminApi&&!equalToken(req.headers.authorization,'Bearer '+token))return fail(401,'Unauthorized');
     if(isAdminApi&&isAdminAuth&&req.method==='GET'&&url.pathname==='/admin/api/auth/status'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify(adminAuth.status()));}
     if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/setup'){
-      try{const body=await readJson();const result=adminAuth.setup(body.password);res.writeHead(201,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify(result));}catch(error){return fail(error.statusCode??400,error.message);}
+      try{const body=await readJson();const result=adminAuth.setup(body.password,body.bootstrapSecret);res.writeHead(201,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify(result));}catch(error){return fail(error.statusCode??400,error.message);}
     }
     if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/login'){
       try{const body=await readJson();const result=adminAuth.login(body.password,host);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':result.cookie});return res.end(JSON.stringify({csrf:result.csrf,expiresAt:result.expiresAt}));}catch(error){return fail(error.statusCode??401,error.message);}
     }
     if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/logout'){
       if(!adminAuth.authenticate(req,{mutate:true}))return fail(403,'Invalid admin session or CSRF token');res.writeHead(204,{'Set-Cookie':adminAuth.logout(req)});return res.end();
+    }
+    if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/password'){
+      if(!adminAuth.authenticate(req,{mutate:true}))return fail(403,'Invalid admin session or CSRF token');try{const body=await readJson();return res.end(JSON.stringify(adminAuth.changePassword(body.currentPassword,body.newPassword)));}catch(error){return fail(error.statusCode??400,error.message);}
     }
     if(isAdminApi&&!adminAuth.authenticate(req,{mutate:req.method!=='GET'}))return fail(401,'Admin session required');
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/config'){
@@ -66,11 +72,17 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRo
       return res.end(JSON.stringify({tools:specs.map(([name,description,inputSchema,adminOnly])=>({name,description,parameters:Object.keys(inputSchema),permissions:adminOnly?'admin':'authorized-chat',example:{name,arguments:{}}}))}));
     }
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/logs')return res.end(JSON.stringify({logs:store?.auditPage?.(Number(url.searchParams.get('limit')??100))??[],sanitized:true}));
+    if(isAdminApi&&req.method==='POST'&&url.pathname==='/admin/api/backup'){
+      try{const body=await readJson(64*1024*1024);const backup=createBackup(store,{password:body.password,selection:body.selection});const bytes=backupBytes(backup);res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="aray-whatsapp-backup.json"','Cache-Control':'no-store'});return res.end(bytes);}catch(error){return fail(error.statusCode??400,error.message);}
+    }
+    if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/backup'){
+      let body;try{body=await readJson(64*1024*1024);if(body.confirm!==true)throw Error('Explicit backup restore confirmation required');const selection={...body.backup?.manifest?.selection,...(body.selection??{})};if(selection.whatsappAuth&&!body.confirmWhatsAppAuth)throw Error('Explicit WhatsApp authentication confirmation required');const safety=createBackup(store,{password:body.password,selection:{...selection,whatsappAuth:Boolean(selection.whatsappAuth)}});await mkdir(resolve(dataDir,'backups'),{recursive:true});const safetyPath=resolve(dataDir,'backups',`pre-restore-${Date.now()}.json`);await writeFile(safetyPath,backupBytes(safety),{flag:'wx'});const active=darius?.status?.().enabled;darius?.stop?.();whatsapp.disconnect?.();try{const result=restoreBackup(store,parseBackup(body.backup),{password:body.password,selection,confirm:true});if(active)darius?.start?.();return res.end(JSON.stringify({...result,safetyBackup:safetyPath}));}catch(error){restoreBackup(store,safety,{password:body.password,selection:{...selection,whatsappAuth:Boolean(selection.whatsappAuth)},confirm:true});if(active)darius?.start?.();throw error;}}catch(error){return fail(error.statusCode??400,error.message);}
+    }
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/prompts'){
-      return res.end(JSON.stringify({personality:store?.getSetting?.('prompt:personality')??null,policy:'protected',editable:['personality','tone','language','objectives','businessRules','additionalInstructions']}));
+      return res.end(JSON.stringify({personality:store?.getSetting?.('prompt:personality')??null,versions:store?.promptVersions?.()??[],policy:'protected',editable:['personality','tone','language','objectives','businessRules','additionalInstructions']}));
     }
     if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/prompts'){
-      try{const body=await readJson();if(typeof body.personality!=='string'||body.personality.length>20_000)throw Error('Invalid personality markdown');store?.setSetting?.('prompt:personality',body.personality);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,policy:'protected'}));}catch(error){return fail(400,error.message);}
+      try{const body=await readJson();if(typeof body.personality!=='string'||body.personality.length>20_000)throw Error('Invalid personality markdown');store?.setSetting?.('prompt:personality',body.personality);store?.savePromptVersion?.('personality',body.personality,'admin');darius?.updatePolicy?.(body.personality);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,policy:'protected'}));}catch(error){return fail(400,error.message);}
     }
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/conversations'){
       const q=(url.searchParams.get('q')??'').toLowerCase();const sessions=(store?.agentSessions?.()??[]).filter(item=>!q||item.jid.toLowerCase().includes(q));return res.end(JSON.stringify({items:sessions.map(item=>({...item,blocked:store?.isBlocked?.(item.jid)??false,session:store?.getAgentSession?.(item.jid)})),total:sessions.length}));
@@ -93,10 +105,12 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRo
           'whatsapp-unlink':()=>{if(body.confirm!==true)throw Error('Explicit confirmation required');return whatsapp.unlink?.();},
           'darius-pause':()=>darius?.pause(), 'darius-resume':()=>darius?.resume(),
           'darius-restart':()=>{darius?.stop();return darius?.start();},
-          'conversation-close':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid conversation');store?.deleteAgentSession?.(body.jid);return {closed:true};},
+          'conversation-close':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid conversation');return darius?.closeConversation?.(body.jid)??{closed:false};},
+          'conversation-pause':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid conversation');return darius?.pauseConversation?.(body.jid);},
+          'conversation-resume':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid conversation');return darius?.resumeConversation?.(body.jid);},
           'contact-block':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid contact');store?.blockContact?.(body.jid);return {blocked:true};},
           'contact-unblock':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid contact');store?.unblockContact?.(body.jid);return {blocked:false};},
-          'manual-send':()=>{if(!/^\d{8,15}$/.test(body.number)||typeof body.text!=='string'||!body.text.trim())throw Error('Invalid manual message');return whatsapp.sendText(body.number,body.text,{source:'mcp'});}
+          'manual-send':()=>{if(!/^\d{8,15}$/.test(body.number)||typeof body.text!=='string'||!body.text.trim())throw Error('Invalid manual message');darius?.pauseConversation?.(`${body.number}@s.whatsapp.net`);return whatsapp.sendText(body.number,body.text,{source:'admin'});}
         };
         if(!actions[action])return fail(400,'Unsupported administrative action');
         const result=await actions[action]();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,result}));
@@ -138,18 +152,20 @@ export async function main(){
   const provider=new ProviderRouter([
     createChatgptWebProvider(),
     createCodexCliProvider({model:config.codexModel,reasoningEffort:config.reasoningEffort,codexHome:config.codexHome,isolationAck:config.codexIsolationAck,timeoutMs:config.providerTimeoutMs}),
-    config.dariusEnabled ? new StaticProvider() : null
+    config.openaiApiKey ? createOpenAIProvider({apiKey:config.openaiApiKey,model:config.openaiModel,timeoutMs:config.providerTimeoutMs}) : (config.dariusEnabled ? new StaticProvider() : null)
   ],{timeoutMs:config.providerTimeoutMs});
   const savedDarius=store.getSetting('darius');const persisted=savedDarius?JSON.parse(savedDarius):{};
   const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:persisted.inactivityMs??config.dariusInactivityMs,maxTurns:persisted.maxTurns??config.maxTurns,maxContextChars:persisted.maxContextChars??config.maxContextChars,maxInboundChars:persisted.maxInboundChars??config.maxInboundChars,rateLimitPerMinute:persisted.rateLimitPerMinute??config.rateLimitPerMinute,concurrency:persisted.concurrency??4,policy:loadDariusPolicy()});
   if(config.dariusEnabled)darius.start();
-  const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius,store,adminRoot:resolve('admin/dist'),version:'0.1.0'});
+  const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius,store,dataDir:config.dataDir,adminRoot:resolve('admin/dist'),version:'0.1.0',adminAuth:createAdminSession({store,bootstrapSecret:config.adminBootstrapSecret})});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.localPort,'127.0.0.1',resolve);});
   logger.write('info','started',{port:config.localPort,darius:config.dariusEnabled});
   console.error('Aray WhatsApp MCP listening on loopback');
   if(config.autoConnect)await whatsapp.connect();
   let closing=false;
   const stop=()=>{if(closing)return;closing=true;logger.write('info','stopping');darius.stop();whatsapp.disconnect();server.close();store.close();};
-  process.once('SIGINT',stop);process.once('SIGTERM',stop);
+  const retentionTimer=setInterval(()=>{try{const retention={messagesDays:90,sessionsDays:30,auditDays:90,promptVersions:30,...(store.getSetting('retention')?JSON.parse(store.getSetting('retention')):{})};const result=store.cleanup(retention);store.audit('retention',JSON.stringify(result));}catch(error){store.audit('retention','failed');}},60*60*1000);retentionTimer.unref?.();
+  const originalStop=stop;const safeStop=()=>{clearInterval(retentionTimer);originalStop();};
+  process.once('SIGINT',safeStop);process.once('SIGTERM',safeStop);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)main().catch(()=>{console.error('Startup failed; verify configuration and ports');process.exitCode=1;});

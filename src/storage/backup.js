@@ -1,0 +1,14 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from 'node:crypto';
+
+const MAGIC='ARAY-WHATSAPP-BACKUP';const FORMAT=1;const MAX_BYTES=64*1024*1024;
+const defaults={settings:true,prompts:true,sessions:true,messages:true,blockedContacts:true,providers:true,whatsappAuth:false};
+
+function keyFromPassword(password,salt) { if(typeof password!=='string'||password.length<12)throw Error('Backup password must contain at least 12 characters'); return scryptSync(password,salt,32,{N:16_384,r:8,p:1}); }
+function seal(value,password) { const salt=randomBytes(16),iv=randomBytes(12),key=keyFromPassword(password,salt),cipher=createCipheriv('aes-256-gcm',key,iv);const encrypted=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);const tag=cipher.getAuthTag();return {salt:salt.toString('base64'),iv:iv.toString('base64'),tag:tag.toString('base64'),data:encrypted.toString('base64')}; }
+function open(payload,password) { const salt=Buffer.from(payload.salt,'base64'),iv=Buffer.from(payload.iv,'base64'),tag=Buffer.from(payload.tag,'base64'),data=Buffer.from(payload.data,'base64');if(salt.length!==16||iv.length!==12||tag.length!==16||data.length>MAX_BYTES)throw Error('Invalid backup cipher');const decipher=createDecipheriv('aes-256-gcm',keyFromPassword(password,salt),iv);decipher.setAuthTag(tag);return JSON.parse(Buffer.concat([decipher.update(data),decipher.final()]).toString('utf8')); }
+function digest(payload) { return createHash('sha256').update(JSON.stringify(payload)).digest('hex'); }
+
+export function createBackup(store,{password,selection={}}={}) { const selected={...defaults,...selection};const snapshot=store.exportSnapshot(selected);const encrypted=seal(snapshot,password);const manifest={magic:MAGIC,format:FORMAT,schemaVersion:store.schemaVersion?.()??'1',createdAt:new Date().toISOString(),selection:selected,sha256:digest(encrypted)};return {manifest,cipher:encrypted}; }
+export function restoreBackup(store,backup,{password,selection=backup?.manifest?.selection??{},confirm=false}={}) { if(!confirm)throw Error('Explicit backup restore confirmation required');if(!backup||backup.manifest?.magic!==MAGIC||backup.manifest?.format!==FORMAT||backup.manifest?.sha256!==digest(backup.cipher))throw Error('Backup manifest or integrity is invalid');const snapshot=open(backup.cipher,password);if(!snapshot||snapshot.version!==1||typeof snapshot!=='object')throw Error('Unsupported backup payload');store.restoreSnapshot(snapshot,selection);return {restored:true,schemaVersion:backup.manifest.schemaVersion}; }
+export function backupBytes(backup) { const text=JSON.stringify(backup);if(Buffer.byteLength(text,'utf8')>MAX_BYTES)throw Error('Backup exceeds maximum size');return Buffer.from(text,'utf8'); }
+export function parseBackup(value) { const backup=typeof value==='string'?JSON.parse(value):value;if(!backup||typeof backup!=='object')throw Error('Invalid backup JSON');return backup; }
