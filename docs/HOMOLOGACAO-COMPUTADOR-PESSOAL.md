@@ -10,5 +10,6 @@
 8. Ative o Darius, teste ativação, expiração, isolamento entre contatos, pausa manual e mensagens simultâneas com números controlados.
 9. Registre MCP no Codex/Claude usando os scripts preparados, sem sobrescrever servidores existentes. Teste uma notificação solicitada pelo proprietário.
 10. Faça backup portátil, valide restauração em cópia e teste rollback. Nunca inclua autenticação WhatsApp sem necessidade.
+11. Para o RC1, valide `npm test`, `npm run test:e2e`, `npm audit --audit-level=high` e confirme a matriz em `docs/RELEASE-CANDIDATE-1.md`. Não crie a tag RC enquanto as metas de cobertura e o isolamento Windows permanecerem pendentes.
 
 Critérios de aprovação: todos os comandos acima passam; nenhum endpoint administrativo responde sem cookie/CSRF; o serviço escuta somente loopback; nenhuma credencial aparece em logs; o Codex externo falha ao acessar fixtures protegidas; e o GitHub Actions aprova a revisão exata enviada pelo proprietário.
