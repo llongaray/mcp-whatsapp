@@ -7,6 +7,7 @@ import { createStore } from './store.js';
 import { createWhatsApp } from './whatsapp.js';
 import { allowedJids,equalToken } from './policy.js';
 import { buildServer } from './mcp.js';
+import { specs } from './mcp.js';
 import { readConfig } from './config/index.js';
 import { createDarius } from './darius/agent.js';
 import { ProviderRouter, StaticProvider } from './providers/router.js';
@@ -14,21 +15,69 @@ import { createCodexCliProvider } from './providers/codex-cli.js';
 import { createChatgptWebProvider } from './providers/chatgpt-web.js';
 import { createRotatingLogger } from './core/logger.js';
 import { loadDariusPolicy } from './config/prompts.js';
+import { adminSecurityHeaders, createAdminSession } from './security/admin-session.js';
 
 const mimeTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.ico':'image/x-icon'};
 
-export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRoot=null,version='0.1.0'}={}){
+export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRoot=null,version='0.1.0',store=null,adminAuth=createAdminSession({ store })}={}){
   if(!/^[0-9a-f]{64}$/i.test(token??''))throw Error('Token must be 64 hex characters');
   return http.createServer(async(req,res)=>{
+    adminSecurityHeaders(res);
     const fail=(code,message)=>{if(!res.headersSent)res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:message}));};
     const url=new URL(req.url??'/',`http://${req.headers.host??'127.0.0.1'}`);
     const host=(req.headers.host??'').split(':')[0].toLowerCase();
-    if(host&&host!=='127.0.0.1'&&host!=='localhost')return fail(403,'Loopback host required');
+    if(host!=='127.0.0.1'&&host!=='localhost')return fail(403,'Loopback host required');
     if(req.headers.origin&&!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.origin))return fail(403,'Loopback origin required');
     const isAdminApi=admin&&url.pathname.startsWith('/admin/api/');
     const isAdminAsset=admin&&adminRoot&&!isAdminApi&&(url.pathname==='/admin'||url.pathname.startsWith('/admin/'));
+    const isAdminAuth=isAdminApi&&url.pathname.startsWith('/admin/api/auth/');
+    const readJson=async()=>{const chunks=[];for await(const chunk of req)chunks.push(chunk);return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');};
     if(url.pathname!=='/mcp'&&url.pathname!=='/health'&&!(admin&&url.pathname==='/pair')&&!isAdminApi&&!isAdminAsset)return fail(404,'Not found');
-    if(!isAdminAsset&&!equalToken(req.headers.authorization,'Bearer '+token))return fail(401,'Unauthorized');
+    if(!isAdminAsset&&!isAdminApi&&!equalToken(req.headers.authorization,'Bearer '+token))return fail(401,'Unauthorized');
+    if(isAdminApi&&isAdminAuth&&req.method==='GET'&&url.pathname==='/admin/api/auth/status'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify(adminAuth.status()));}
+    if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/setup'){
+      try{const body=await readJson();const result=adminAuth.setup(body.password);res.writeHead(201,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify(result));}catch(error){return fail(error.statusCode??400,error.message);}
+    }
+    if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/login'){
+      try{const body=await readJson();const result=adminAuth.login(body.password,host);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':result.cookie});return res.end(JSON.stringify({csrf:result.csrf,expiresAt:result.expiresAt}));}catch(error){return fail(error.statusCode??401,error.message);}
+    }
+    if(isAdminApi&&isAdminAuth&&req.method==='POST'&&url.pathname==='/admin/api/auth/logout'){
+      if(!adminAuth.authenticate(req,{mutate:true}))return fail(403,'Invalid admin session or CSRF token');res.writeHead(204,{'Set-Cookie':adminAuth.logout(req)});return res.end();
+    }
+    if(isAdminApi&&!adminAuth.authenticate(req,{mutate:req.method!=='GET'}))return fail(401,'Admin session required');
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/config'){
+      const saved=store?.getSetting?.('darius')??null;return res.end(JSON.stringify({darius:saved?JSON.parse(saved):darius?.status?.().config??null,blocked:store?.blockedContacts?.()??[],schemaVersion:store?.schemaVersion?.()??'1'}));
+    }
+    if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/config'){
+      try{const body=await readJson();const current=darius?.status?.().config??{};const next={...current,...body.darius};
+        const numeric=['inactivityMs','maxTurns','maxContextChars','maxInboundChars','rateLimitPerMinute','providerTimeoutMs','concurrency'];for(const key of numeric)if(next[key]!==undefined&&(!Number.isFinite(Number(next[key]))||Number(next[key])<=0))throw Error(`Invalid ${key}`);
+        if(next.activationWord!==undefined&&!/^[\p{L}\p{N}_-]{1,32}$/u.test(next.activationWord))throw Error('Invalid activation word');
+        for(const key of ['unavailableMessage','stopMessage'])if(next[key]!==undefined&& (typeof next[key]!=='string'||next[key].length>1000))throw Error(`Invalid ${key}`);
+        const restartRequired=next.concurrency!==undefined&&next.concurrency!==current.concurrency;store?.setSetting?.('darius',next);darius?.updateConfig?.(next);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,darius:next,restartRequired}));
+      }catch(error){return fail(400,error.message);}
+    }
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/providers'){
+      const saved=store?.getSetting?.('providers');return res.end(JSON.stringify({configured:saved?JSON.parse(saved):{},status:darius?.status?.().providers??[],chatgptWeb:{state:'blocked'},openaiApi:{state:'disabled'}}));
+    }
+    if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/providers'){
+      try{const body=await readJson();if(body.codex?.enabled&&!body.codex?.isolationValidated)throw Error('Codex remains blocked until technical isolation is validated');store?.setSetting?.('providers',body);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,configured:body}));}catch(error){return fail(400,error.message);}
+    }
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/mcp/tools'){
+      return res.end(JSON.stringify({tools:specs.map(([name,description,inputSchema,adminOnly])=>({name,description,parameters:Object.keys(inputSchema),permissions:adminOnly?'admin':'authorized-chat',example:{name,arguments:{}}}))}));
+    }
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/logs')return res.end(JSON.stringify({logs:store?.auditPage?.(Number(url.searchParams.get('limit')??100))??[],sanitized:true}));
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/prompts'){
+      return res.end(JSON.stringify({personality:store?.getSetting?.('prompt:personality')??null,policy:'protected',editable:['personality','tone','language','objectives','businessRules','additionalInstructions']}));
+    }
+    if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/prompts'){
+      try{const body=await readJson();if(typeof body.personality!=='string'||body.personality.length>20_000)throw Error('Invalid personality markdown');store?.setSetting?.('prompt:personality',body.personality);res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,policy:'protected'}));}catch(error){return fail(400,error.message);}
+    }
+    if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/conversations'){
+      const q=(url.searchParams.get('q')??'').toLowerCase();const sessions=(store?.agentSessions?.()??[]).filter(item=>!q||item.jid.toLowerCase().includes(q));return res.end(JSON.stringify({items:sessions.map(item=>({...item,blocked:store?.isBlocked?.(item.jid)??false,session:store?.getAgentSession?.(item.jid)})),total:sessions.length}));
+    }
+    if(isAdminApi&&req.method==='GET'&&url.pathname.startsWith('/admin/api/conversations/')&&url.pathname.endsWith('/messages')){
+      const jid=decodeURIComponent(url.pathname.slice('/admin/api/conversations/'.length,-'/messages'.length));if(!/^\d{8,15}@s\.whatsapp\.net$/.test(jid))return fail(400,'Invalid conversation');if(!store?.getAgentSession?.(jid))return fail(404,'Conversation not activated');return res.end(JSON.stringify({jid,messages:store.messagesPage?.(jid,url.searchParams.get('limit'),url.searchParams.get('offset'))??[]}));
+    }
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/status'){
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
       return res.end(JSON.stringify({whatsapp:whatsapp.status?.()??null,darius:darius?.status?.()??null,mcp:{transport:'Streamable HTTP + STDIO',endpoint:'/mcp',tools:15,localOnly:true},application:{version,node:process.version},updatedAt:new Date().toISOString()}));
@@ -38,12 +87,16 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRo
     }
     if(isAdminApi&&req.method==='POST'&&url.pathname==='/admin/api/action'){
       try{
-        const chunks=[];for await(const chunk of req)chunks.push(chunk);
-        const action=JSON.parse(Buffer.concat(chunks).toString('utf8')).action;
+        const body=await readJson(); const action=body.action;
         const actions={
           'whatsapp-connect':()=>whatsapp.connect(), 'whatsapp-disconnect':()=>whatsapp.disconnect(),
+          'whatsapp-unlink':()=>{if(body.confirm!==true)throw Error('Explicit confirmation required');return whatsapp.unlink?.();},
           'darius-pause':()=>darius?.pause(), 'darius-resume':()=>darius?.resume(),
-          'darius-restart':()=>{darius?.stop();return darius?.start();}
+          'darius-restart':()=>{darius?.stop();return darius?.start();},
+          'conversation-close':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid conversation');store?.deleteAgentSession?.(body.jid);return {closed:true};},
+          'contact-block':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid contact');store?.blockContact?.(body.jid);return {blocked:true};},
+          'contact-unblock':()=>{if(!/^\d{8,15}@s\.whatsapp\.net$/.test(body.jid))throw Error('Invalid contact');store?.unblockContact?.(body.jid);return {blocked:false};},
+          'manual-send':()=>{if(!/^\d{8,15}$/.test(body.number)||typeof body.text!=='string'||!body.text.trim())throw Error('Invalid manual message');return whatsapp.sendText(body.number,body.text,{source:'mcp'});}
         };
         if(!actions[action])return fail(400,'Unsupported administrative action');
         const result=await actions[action]();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({ok:true,result}));
@@ -87,9 +140,10 @@ export async function main(){
     createCodexCliProvider({model:config.codexModel,reasoningEffort:config.reasoningEffort,codexHome:config.codexHome,isolationAck:config.codexIsolationAck,timeoutMs:config.providerTimeoutMs}),
     config.dariusEnabled ? new StaticProvider() : null
   ],{timeoutMs:config.providerTimeoutMs});
-  const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:config.dariusInactivityMs,maxTurns:config.maxTurns,maxContextChars:config.maxContextChars,maxInboundChars:config.maxInboundChars,rateLimitPerMinute:config.rateLimitPerMinute,policy:loadDariusPolicy()});
+  const savedDarius=store.getSetting('darius');const persisted=savedDarius?JSON.parse(savedDarius):{};
+  const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:persisted.inactivityMs??config.dariusInactivityMs,maxTurns:persisted.maxTurns??config.maxTurns,maxContextChars:persisted.maxContextChars??config.maxContextChars,maxInboundChars:persisted.maxInboundChars??config.maxInboundChars,rateLimitPerMinute:persisted.rateLimitPerMinute??config.rateLimitPerMinute,concurrency:persisted.concurrency??4,policy:loadDariusPolicy()});
   if(config.dariusEnabled)darius.start();
-  const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius,adminRoot:resolve('admin/dist'),version:'0.1.0'});
+  const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius,store,adminRoot:resolve('admin/dist'),version:'0.1.0'});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.localPort,'127.0.0.1',resolve);});
   logger.write('info','started',{port:config.localPort,darius:config.dariusEnabled});
   console.error('Aray WhatsApp MCP listening on loopback');

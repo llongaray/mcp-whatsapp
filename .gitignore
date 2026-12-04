@@ -11,3 +11,4 @@ logs/
 *.pfx
 coverage/
 admin/dist/
+test-results/

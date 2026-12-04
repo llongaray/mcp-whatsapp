@@ -40,6 +40,8 @@ jobs:
       - run: npm run admin:check
       - run: npm run admin:build
       - run: npm test
+      - run: npx playwright install chromium
+      - run: npm run test:e2e
       - run: npm audit --omit=dev --audit-level=high
       - name: Scan tracked files for accidental credentials
         shell: bash

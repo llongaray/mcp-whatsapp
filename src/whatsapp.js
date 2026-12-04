@@ -72,14 +72,15 @@ export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFacto
           const body=m.message?.ephemeralMessage?.message??m.message;
           const text=body?.conversation??body?.extendedTextMessage?.text??body?.imageMessage?.caption??body?.videoMessage?.caption??'';
           const message={fromMe:false,text:String(text),kind:Object.keys(body??{})[0]??'unknown'};
-          store.saveMessage(jid,id,Number(m.messageTimestamp??0),message);
-          if(text&&onIncoming)void Promise.resolve(onIncoming({jid,number:jid.split('@',1)[0],id,text:String(text),message})).catch(()=>{});
+          if(text&&onIncoming)void Promise.resolve(onIncoming({jid,number:jid.split('@',1)[0],id,text:String(text),message})).then(result=>{if(result?.record)store.saveMessage(jid,id,Number(m.messageTimestamp??0),message);}).catch(()=>{});
+          else if(!onIncoming)store.saveMessage(jid,id,Number(m.messageTimestamp??0),message);
         }
       });
       return status();
     }catch(e){state='error';socket=null;throw e;}finally{starting=false;}
   }
   function disconnect(){++generation;cancel();const old=socket;socket=null;qr=null;state='disconnected';old?.end?.(undefined);return status();}
+  function unlink(){disconnect();store.deleteWhatsAppAuth?.();state='disconnected';return status();}
   async function send(number,payload,{source='mcp'}={}){
     const jid=source==='darius' ? numberToJid(number) : requireAllowed(number,allowed);
     if(paused)throw Error('Agent paused');
@@ -98,7 +99,7 @@ export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFacto
     try{return await operation;}finally{sendsInFlight.delete(fingerprint);}
   }
   return {
-    status,connect,disconnect,
+    status,connect,disconnect,unlink,
     setIncomingHandler(handler){onIncoming=handler;return status();},
     async reconnect(){disconnect();return connect();},
     async qrcode(){if(!qr)throw Error('No active QR');return QRCode.toDataURL(qr);},

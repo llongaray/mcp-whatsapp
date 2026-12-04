@@ -36,16 +36,17 @@ test('credential protection uses the portable AES layer on Linux',()=>{
 test('mock WhatsApp: QR, incoming, outgoing, pause, disconnect',async()=>{
   const s=createStore(':memory:',key),ev=new EventEmitter(),incoming=[];
   let sent=0;
-  const w=createWhatsApp({store:s,allowed:allowedJids(number),onIncoming:m=>incoming.push(m),socketFactory:()=>({ev,end(){},async sendMessage(){sent++;return {key:{id:'out'}};}}),authFactory:()=>({state:{},saveCreds(){}})});
+  const w=createWhatsApp({store:s,allowed:allowedJids(number),onIncoming:m=>{incoming.push(m);return {record:true};},socketFactory:()=>({ev,end(){},async sendMessage(){sent++;return {key:{id:'out'}};}}),authFactory:()=>({state:{},saveCreds(){}})});
   await w.connect();ev.emit('connection.update',{qr:'example'});
   assert.match(await w.qrcode(),/^data:image\/png;base64,/);
   ev.emit('connection.update',{connection:'open'});
   ev.emit('messages.upsert',{messages:[{key:{remoteJid:jid,id:'in'},messageTimestamp:1,message:{conversation:'hello'}},{key:{remoteJid:'123@s.whatsapp.net',id:'no'},message:{conversation:'private'}},{key:{remoteJid:jid,id:'self',fromMe:true},message:{conversation:'loop'}},{key:{remoteJid:'123@g.us',id:'group'},message:{conversation:'group'}}]});
+  await new Promise(resolve=>setImmediate(resolve));
   assert.equal(w.readMessages(number,10)[0].text,'hello');
   assert.equal(incoming.length,2);assert.equal(incoming[0].number,number);
   await w.sendText(number,'reply');assert.equal(sent,1);
   w.pause();await assert.rejects(w.sendText(number,'blocked'));assert.equal(sent,1);
-  w.disconnect();assert.equal(w.status().state,'disconnected');s.close();
+  s.write([['creds','synthetic']]);w.disconnect();assert.equal(w.status().state,'disconnected');w.unlink();assert.equal(s.get('creds'),null);s.close();
 });
 test('coalesces concurrent duplicate sends',async()=>{
   const s=createStore(':memory:',key),ev=new EventEmitter(); let sent=0;
@@ -53,6 +54,12 @@ test('coalesces concurrent duplicate sends',async()=>{
   await w.connect(); ev.emit('connection.update',{connection:'open'});
   await Promise.all([w.sendText(number,'same'),w.sendText(number,'same')]);
   assert.equal(sent,1); s.close();
+});
+test('WhatsApp não persiste mensagem privada sem ativação autorizada', async () => {
+  const s=createStore(':memory:',key),ev=new EventEmitter();let accepted=false;
+  const w=createWhatsApp({store:s,allowed:allowedJids(number),onIncoming:()=>accepted?{record:true}:undefined,socketFactory:()=>({ev,end(){},async sendMessage(){return {key:{id:'out'}};}}),authFactory:()=>({state:{},saveCreds(){}})});
+  await w.connect();ev.emit('connection.update',{connection:'open'});ev.emit('messages.upsert',{messages:[{key:{remoteJid:jid,id:'silent'},message:{conversation:'sem Darius'}}]});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(s.messages(jid).length,0);accepted=true;ev.emit('messages.upsert',{messages:[{key:{remoteJid:jid,id:'accepted'},message:{conversation:'Darius agora'}}]});await new Promise(resolve=>setImmediate(resolve));assert.equal(s.messages(jid).length,1);s.close();
 });
 test('Darius activates only on an isolated word and persists isolated sessions',async()=>{
   assert.equal(hasActivation('Oi Darius, preciso de ajuda.'),true);
