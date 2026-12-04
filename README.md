@@ -53,6 +53,17 @@ responder automaticamente.
 
 ## Segurança
 
+O painel administrativo local é servido em `/admin/` pelo mesmo processo e não
+usa o token MCP no navegador. Na primeira abertura, ele cria uma senha local
+armazenada cifrada no SQLite; as sessões seguintes usam cookie HttpOnly,
+SameSite=Strict, CSRF e expiração. Em HTTP loopback o cookie não recebe
+`Secure`, pois não há TLS; Host e Origin continuam restritos ao loopback.
+
+O painel apresenta estado real do WhatsApp, Darius, provedores, MCP, conversas,
+prompts e auditoria. O Codex continua bloqueado para terceiros sem validação
+técnica de isolamento. Operações destrutivas, como desvincular a conta, exigem
+confirmação explícita.
+
 Credenciais, chaves Baileys, mensagens e sessões Darius são cifradas no SQLite.
 No Windows, DPAPI de usuário adiciona uma camada de proteção; no Linux a
 abstração usa AES-256-GCM com `SESSION_KEY`. O Darius não possui ferramentas,

@@ -22,5 +22,9 @@
   cookies, tokens ou sessões do navegador.
 - Teste primeiro com mocks, dados sintéticos e loopback. Execute `npm ci`,
   `npm run check`, `npm test` e `npm audit` antes de concluir.
+- O painel administrativo usa sessão própria em cookie HttpOnly/SameSite=Strict;
+  nunca coloque o Bearer Token MCP em localStorage ou no bundle frontend.
+- APIs administrativas exigem CSRF para mutações, headers de segurança e Host
+  restrito a localhost/127.0.0.1. Não habilite desvinculação sem confirmação.
 - Não faça push, altere configuração global ou instale serviço sem autorização
   pessoal explícita. Preserve alterações existentes e nunca force push.
