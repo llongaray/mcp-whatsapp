@@ -18,9 +18,13 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null}){
   if(!/^[0-9a-f]{64}$/i.test(token??''))throw Error('Token must be 64 hex characters');
   return http.createServer(async(req,res)=>{
     const fail=(code,message)=>{if(!res.headersSent)res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:message}));};
-    if(req.url!=='/mcp' && !(admin&&req.url==='/pair'))return fail(404,'Not found');
+    if(req.url!=='/mcp' && req.url!=='/health' && !(admin&&req.url==='/pair'))return fail(404,'Not found');
     if(req.headers.origin)return fail(403,'Browser origins are not accepted');
     if(!equalToken(req.headers.authorization,'Bearer '+token))return fail(401,'Unauthorized');
+    if(req.url==='/health'&&req.method==='GET'){
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+      return res.end(JSON.stringify({whatsapp:whatsapp.status?.()??null,darius:darius?.status?.()??null,memory:process.memoryUsage().rss,uptime:process.uptime()}));
+    }
     if(admin&&req.url==='/pair'&&req.method==='GET'){
       try{const png=Buffer.from((await whatsapp.qrcode()).split(',')[1],'base64');res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store'});return res.end(png);}
       catch{return fail(409,'No active QR');}
@@ -46,10 +50,10 @@ export async function main(){
   const whatsapp=createWhatsApp({store,allowed});
   const provider=new ProviderRouter([
     createChatgptWebProvider(),
-    createCodexCliProvider({model:config.codexModel,reasoningEffort:config.reasoningEffort,timeoutMs:config.providerTimeoutMs}),
+    createCodexCliProvider({model:config.codexModel,reasoningEffort:config.reasoningEffort,codexHome:config.codexHome,isolationAck:config.codexIsolationAck,timeoutMs:config.providerTimeoutMs}),
     config.dariusEnabled ? new StaticProvider() : null
   ],{timeoutMs:config.providerTimeoutMs});
-  const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:config.dariusInactivityMs,policy:loadDariusPolicy()});
+  const darius=createDarius({store,whatsapp,provider,enabled:config.dariusEnabled,inactivityMs:config.dariusInactivityMs,maxTurns:config.maxTurns,maxContextChars:config.maxContextChars,maxInboundChars:config.maxInboundChars,rateLimitPerMinute:config.rateLimitPerMinute,policy:loadDariusPolicy()});
   if(config.dariusEnabled)darius.start();
   const server=createLocalServer(whatsapp,{token:config.localToken,admin:true,darius});
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.localPort,'127.0.0.1',resolve);});

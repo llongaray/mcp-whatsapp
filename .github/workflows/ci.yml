@@ -17,11 +17,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Este repositório usa objetos SHA-256; buscar o SHA do evento como
-          # ref falha no runner. A referência de branch mantém o checkout
-          # reproduzível sem depender do formato do object id.
-          ref: ${{ github.head_ref || github.ref_name }}
+          # Usa a branch do head no repositório correto e confirma abaixo o SHA
+          # efetivamente obtido, evitando validar uma revisão diferente.
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
           fetch-depth: 1
+      - name: Verify checked revision
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after || github.sha }}
+        run: |
+          actual_sha="$(git rev-parse HEAD)"
+          if [[ -z "$EXPECTED_SHA" || "$actual_sha" != "$EXPECTED_SHA" ]]; then
+            echo "Checked revision $actual_sha does not match event revision $EXPECTED_SHA"
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
