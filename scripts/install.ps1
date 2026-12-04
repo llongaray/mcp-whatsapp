@@ -1,5 +1,7 @@
+param([string]$InstallDir=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = [IO.Path]::GetFullPath($InstallDir)
+if(!(Test-Path -LiteralPath (Join-Path $repo 'package.json'))){throw "Diretório de instalação não contém um checkout Git: $repo"}
 Set-Location $repo
 if ((node --version) -notmatch '^v(2[4-9]|[3-9][0-9])\.') { throw 'Node.js 24 ou superior é necessário.' }
 npm ci --no-audit --no-fund

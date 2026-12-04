@@ -1,5 +1,6 @@
+param([string]$InstallDir=(Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
+$repo = [IO.Path]::GetFullPath($InstallDir)
 $envPath = Join-Path $repo '.env'
 if (Test-Path -LiteralPath $envPath) { throw '.env já existe; não será sobrescrito.' }
 Copy-Item -LiteralPath (Join-Path $repo '.env.example') -Destination $envPath

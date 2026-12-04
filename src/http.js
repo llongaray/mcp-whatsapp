@@ -98,7 +98,7 @@ export function createLocalServer(whatsapp,{token,admin=true,darius=null,adminRo
       const saved=store?.getSetting?.('wizard');const progress=saved?JSON.parse(saved):{};const providerStatus=darius?.status?.().providers??[];const operational=providerStatus.some(item=>item.healthy&&item.name==='openai-api');return res.end(JSON.stringify({progress,steps:{administration:Boolean(adminAuth.status().configured),whatsapp:whatsapp.status?.().state==='connected',providers:operational,darius:Boolean(darius?.status?.().enabled),mcp:true,diagnostics:true},optional:['whatsapp','providers','darius']}));
     }
     if(isAdminApi&&req.method==='PUT'&&url.pathname==='/admin/api/wizard'){
-      try{const body=await readJson();if(!body||typeof body.progress!=='object')throw Error('Invalid wizard progress');store?.setSetting?.('wizard',body.progress);return res.end(JSON.stringify({ok:true,progress:body.progress}));}catch(error){return fail(400,error.message);}
+      try{const body=await readJson();if(!body||typeof body.progress!=='object')throw Error('Invalid wizard progress');if(body.mode&&!['mcp-only','mcp-darius','darius-only'].includes(body.mode))throw Error('Invalid installation mode');const progress={...body.progress,...(body.mode?{mode:body.mode}:{})};store?.setSetting?.('wizard',progress);return res.end(JSON.stringify({ok:true,progress}));}catch(error){return fail(400,error.message);}
     }
     if(isAdminApi&&req.method==='GET'&&url.pathname==='/admin/api/qr'){
       try{const png=Buffer.from((await whatsapp.qrcode()).split(',')[1],'base64');res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store'});return res.end(png);}catch{return fail(409,'No active QR');}

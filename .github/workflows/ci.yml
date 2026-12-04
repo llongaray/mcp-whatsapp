@@ -53,6 +53,11 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if($errors.Count -gt 0){ throw "Invalid PowerShell syntax: $($_.Name)" }
           }
+      - name: Validate Linux scripts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
       - name: Scan tracked files for accidental credentials
         shell: bash
         run: |

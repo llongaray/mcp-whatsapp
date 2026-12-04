@@ -9,8 +9,8 @@ configuração. O transporte recomendado é STDIO.
 ```toml
 [mcp_servers.aray-whatsapp]
 command = "node"
-args = ["--env-file=C:/Users/SEU_USUARIO/mcp-whatsapp/.env", "C:/Users/SEU_USUARIO/mcp-whatsapp/src/stdio.js"]
-cwd = "C:/Users/SEU_USUARIO/mcp-whatsapp"
+args = ["--env-file=<MCP_WHATSAPP_HOME>/.env", "<MCP_WHATSAPP_HOME>/src/stdio.js"]
+cwd = "<MCP_WHATSAPP_HOME>"
 ```
 
 ## Claude Code

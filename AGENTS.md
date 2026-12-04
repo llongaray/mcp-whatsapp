@@ -1,5 +1,24 @@
 # Diretrizes do mcp-whatsapp
 
+## Public distribution and agent installation
+
+This repository is public and every installation is independent. Never assume a
+Windows user, home directory, drive, GitHub account, WhatsApp number, AI account
+or Aray infrastructure. Agents must read `INSTALL.md` and
+`docs/AGENT-INSTALLATION.md`, detect the operating system, choose a writable
+directory dynamically and preserve existing `.env`, `data` and sessions.
+
+The default mode is MCP-only. Darius is optional and must remain disabled until
+the user selects it and an operational authorized provider is available. MCP
+registration must use native client commands, absolute paths and explicit user
+confirmation; it must preserve other MCP servers. Never claim Claude or Codex
+registration succeeded when the client is unavailable.
+
+Do not apply global configuration, create services or pair WhatsApp without a
+human checkpoint. Agents may automate dependency installation, build,
+diagnostics and local process management, but must not print secrets or read
+browser sessions.
+
 - Responda e documente em PT-BR.
 - Preserve SQLite, AES-256-GCM, DPAPI, package-lock, scripts e testes existentes.
 - A arquitetura é exclusivamente local: localhost, STDIO e conexões de saída

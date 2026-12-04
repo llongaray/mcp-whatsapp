@@ -12,10 +12,10 @@ ignorados, credenciais, banco SQLite, logs privados ou `node_modules`.
 No computador pessoal:
 
 ```powershell
-git clone C:\caminho\mcp-whatsapp-develop-reconstruction-audit.bundle mcp-whatsapp
+git clone <PATH_TO_BUNDLE> mcp-whatsapp
 cd mcp-whatsapp
 git checkout develop/reconstruction-audit
-git bundle verify C:\caminho\mcp-whatsapp-develop-reconstruction-audit.bundle
+git bundle verify <PATH_TO_BUNDLE>
 ```
 
 Depois da homologação pessoal, configure o remoto e publique sem force push:

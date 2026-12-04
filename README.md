@@ -1,93 +1,49 @@
 # Aray WhatsApp MCP + Darius
 
-Implementação local para Windows e Linux baseada em Baileys, SQLite, MCP SDK,
-Bearer Token local, AES-256-GCM e DPAPI no Windows. Não usa a API oficial da
-Meta e não expõe portas na internet.
+[![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933)](https://nodejs.org/)
 
-## Modos independentes
+Local-first WhatsApp MCP server and optional Darius autonomous agent. Each installation uses its own Baileys session, encrypted SQLite database, credentials, providers and administrative settings. The project does not send telemetry to Aray Soluções or the repository owner.
 
-- **WhatsApp MCP Server**: transporte STDIO para Codex CLI, Claude Code e
-  outros clientes MCP locais. O transporte HTTP opcional escuta somente em
-  `127.0.0.1` e exige `LOCAL_TOKEN`.
-- **Darius Autonomous Agent**: recebe mensagens privadas que contenham a
-  palavra `Darius` como palavra isolada, mantém sessões independentes por
-  contato por 30 minutos por padrão e responde através do mesmo socket Baileys.
+Baileys is an unofficial WhatsApp integration. This project is not affiliated with WhatsApp, Meta, OpenAI or Anthropic. Platform changes, usage restrictions or account blocks can affect operation.
 
-As duas modalidades compartilham uma única instância e uma única sessão do
-WhatsApp. Mensagens sem ativação não são enviadas a provedores de IA. Grupos,
-canais, status, broadcasts e mensagens próprias são ignorados.
+## Install with your AI coding agent
 
-## Instalação
+Copy one of these prompts into Codex CLI, Claude Code or another compatible local agent:
 
-No Windows:
-
-```powershell
-./scripts/install.ps1
-./scripts/configure.ps1
+```text
+Install and configure the MCP WhatsApp available at https://github.com/llongaray/mcp-whatsapp. First read AGENTS.md and docs/AGENT-INSTALLATION.md. Detect my OS, choose a user-writable installation directory, run the supported installer, generate local secrets without displaying them, build the panel, start the loopback service, register aray-whatsapp in this client only after showing me the command, and run diagnostics. Do not access credentials, real WhatsApp accounts or external services without asking. Stop and ask me to create the admin password and scan the WhatsApp QR code.
 ```
 
-`configure.ps1` gera `SESSION_KEY`, `LOCAL_TOKEN` e `ADMIN_BOOTSTRAP_SECRET` com
-RNG criptográfico sem exibir os valores. Gere valores independentes para `SESSION_KEY` e
-`LOCAL_TOKEN` com `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-`ALLOWED_NUMBERS` controla os envios solicitados via MCP; o Darius usa a
-autorização explícita da ativação privada e não exige cadastro prévio.
+```text
+Instale e configure o MCP WhatsApp disponível em https://github.com/llongaray/mcp-whatsapp. Leia primeiro AGENTS.md e docs/AGENT-INSTALLATION.md. Identifique meu sistema, escolha uma pasta gravável pelo usuário, execute o instalador compatível, gere segredos locais sem exibi-los, compile o painel, inicie o serviço somente em loopback, mostre antes de registrar aray-whatsapp neste cliente e execute o diagnóstico. Não acesse credenciais, WhatsApp real ou serviços externos sem me consultar. Pare para eu criar a senha administrativa e escanear o QR Code.
+```
 
-Inicie com `./scripts/start.ps1` ou diretamente com `npm start`. Para o STDIO,
-use `npm run stdio` em uma entrada MCP local com caminho absoluto. Os templates
-de configuração para Codex CLI e Claude Code estão em `docs/CLIENTES-MCP.md`;
-eles não são aplicados neste notebook.
+## Modes
 
-## Provedores
+- MCP only (default): WhatsApp tools work without an AI provider or Darius.
+- MCP + Darius: enables autonomous conversations only after an operational, authorized provider and safety requirements are met.
+- Darius only: runs the agent without registering MCP in a client.
 
-O provedor ChatGPT Web permanece bloqueado. A investigação do repositório
-`codex-chatgpt-web` identificou automação não oficial de navegador autenticado,
-armazenamento de sessão e dependência da interface Web. Ele não foi incorporado,
-e o projeto não lê cookies, perfis, tokens ou sessões do navegador. Uma
-alternativa futura deverá usar uma API oficial/autorizada, com autenticação
-explícita no computador pessoal.
+## Manual installation
 
-O fallback Codex CLI usa `codex exec` em modo efêmero, sandbox somente leitura,
-sem configuração MCP herdada e em diretório temporário. O identificador do
-modelo é configurado por `DARIUS_CODEX_MODEL`; não há um nome presumido para
-GPT-5.6 Luna. Se nenhum provedor estiver configurado, o Darius permanece sem
-responder automaticamente.
+Requirements: Node.js 24+, npm, Git and a user-writable directory. Windows users can run `scripts/install.ps1` and `scripts/configure.ps1`; Linux users can run `bash scripts/install.sh` and `bash scripts/configure.sh`. Start with the corresponding `start` script and open the printed localhost URL. The first panel access requires the generated one-time bootstrap secret, a new admin password and explicit QR pairing.
 
-## Segurança
+See [INSTALL.md](INSTALL.md), [README.pt-BR.md](README.pt-BR.md) and [docs/AGENT-INSTALLATION.md](docs/AGENT-INSTALLATION.md).
 
-O painel administrativo local é servido em `/admin/` pelo mesmo processo e não
-usa o token MCP no navegador. Na primeira abertura, informe o segredo temporário
-gerado pelo instalador e crie/ confirme uma senha local;
-armazenada cifrada no SQLite; as sessões seguintes usam cookie HttpOnly,
-SameSite=Strict, CSRF e expiração. Em HTTP loopback o cookie não recebe
-`Secure`, pois não há TLS; Host e Origin continuam restritos ao loopback.
+## Security and privacy
 
-O painel apresenta estado real do WhatsApp, Darius, provedores, MCP, conversas,
-prompts e auditoria. O Codex continua bloqueado para terceiros sem validação
-técnica de isolamento. Operações destrutivas, como desvincular a conta, exigem
-confirmação explícita.
+The service binds to loopback only. Admin cookies, CSRF, AES-256-GCM SQLite protection, Windows DPAPI and portable encrypted backups are local controls. No default password or shared token exists. Darius ignores non-activated private messages, groups and its own messages. Read [SECURITY.md](SECURITY.md).
 
-Credenciais, chaves Baileys, mensagens e sessões Darius são cifradas no SQLite.
-No Windows, DPAPI de usuário adiciona uma camada de proteção; no Linux a
-abstração usa AES-256-GCM com `SESSION_KEY`. O Darius não possui ferramentas,
-acesso a arquivos, terminal ou contexto de outros contatos. O conteúdo recebido
-é delimitado como dado não confiável para reduzir prompt injection.
+## Development
 
-## Operação
-
-Use `start.ps1`, `stop.ps1`, `restart.ps1`, `update.ps1`, `diagnose.ps1` e
-`uninstall.ps1`. A inicialização automática após login pode ser preparada com
-o script documentado em `docs/WINDOWS.md`, mas não é habilitada neste notebook.
-Não existe modo de exposição pública nesta arquitetura.
-
-## Testes
-
-```powershell
+```bash
 npm ci
 npm run check
+npm run admin:check
+npm run admin:build
 npm test
-npm audit --omit=dev --audit-level=high
+npm run test:e2e
+npm audit --audit-level=high
 ```
 
-Todos os testes usam sockets Baileys simulados, provedores falsos e dados
-sintéticos. Pareamento, reconexão e mensagens reais exigem homologação posterior
-em computador pessoal com conta de teste.
+Contributions must preserve local-only operation, never include `.env`, SQLite databases, WhatsApp sessions, credentials or private logs, and must include synthetic tests for security-sensitive changes. See [CONTRIBUTING.md](CONTRIBUTING.md).

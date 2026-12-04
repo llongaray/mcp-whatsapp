@@ -1,5 +1,5 @@
 param(
-  [string]$Output = (Join-Path (Split-Path -Parent $PSScriptRoot) '..\mcp-whatsapp-develop-reconstruction-audit.bundle')
+  [string]$Output = (Join-Path (Split-Path -Parent $PSScriptRoot) 'mcp-whatsapp.bundle')
 )
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..')
