@@ -43,6 +43,16 @@ jobs:
       - run: npx playwright install chromium
       - run: npm run test:e2e
       - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=high
+      - name: Validate PowerShell scripts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-ChildItem scripts -Filter *.ps1 | ForEach-Object {
+            $tokens=$null; $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
+            if($errors.Count -gt 0){ throw "Invalid PowerShell syntax: $($_.Name)" }
+          }
       - name: Scan tracked files for accidental credentials
         shell: bash
         run: |
