@@ -13,10 +13,10 @@
     "check": "node --check src/store.js && node --check src/whatsapp.js && node --check src/mcp.js && node --check src/http.js && node --check src/stdio.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@whiskeysockets/baileys": "6.7.24",
-    "@modelcontextprotocol/sdk": "1.32.0",
-    "zod": "4.2.0",
     "pino": "9.6.0",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "zod": "4.6.7"
   }
 }

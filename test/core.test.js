@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { createStore } from '../src/store.js';
 import { allowedJids,requireAllowed,mediaBytes,equalToken } from '../src/policy.js';
 import { createWhatsApp,sqliteAuth } from '../src/whatsapp.js';
+import { createCredentialProtection } from '../src/protection.js';
 import { specs } from '../src/mcp.js';
 const key='a'.repeat(64), number='5511999999999', jid=number+'@s.whatsapp.net';
 test('encrypted SQLite auth round-trip and duplicate suppression',async()=>{
@@ -22,6 +23,11 @@ test('deny by default and reject invalid media',()=>{
   assert.equal(equalToken('x'.repeat(64),'x'.repeat(64)),true);
   assert.equal(equalToken('wrong','x'.repeat(64)),false);
 });
+test('credential protection uses the portable AES layer on Linux',()=>{
+  const protection=createCredentialProtection('linux'), value=Buffer.from('credential fixture');
+  assert.equal(protection.mode,'aes-256-gcm');
+  assert.deepEqual(protection.unprotect(protection.protect(value)),value);
+});
 test('mock WhatsApp: QR, incoming, outgoing, pause, disconnect',async()=>{
   const s=createStore(':memory:',key),ev=new EventEmitter();
   let sent=0;
@@ -35,7 +41,18 @@ test('mock WhatsApp: QR, incoming, outgoing, pause, disconnect',async()=>{
   w.pause();await assert.rejects(w.sendText(number,'blocked'));assert.equal(sent,1);
   w.disconnect();assert.equal(w.status().state,'disconnected');s.close();
 });
+test('coalesces concurrent duplicate sends',async()=>{
+  const s=createStore(':memory:',key),ev=new EventEmitter(); let sent=0;
+  const w=createWhatsApp({store:s,allowed:allowedJids(number),socketFactory:()=>({ev,end(){},async sendMessage(){await new Promise(r=>setTimeout(r,10));sent++;return {key:{id:'same'}};}}),authFactory:()=>({state:{},saveCreds(){}})});
+  await w.connect(); ev.emit('connection.update',{connection:'open'});
+  await Promise.all([w.sendText(number,'same'),w.sendText(number,'same')]);
+  assert.equal(sent,1); s.close();
+});
 test('15 tools; remote has no pairing, disconnect or pause controls',()=>{
   assert.equal(specs.length,15);assert.equal(specs.filter(x=>!x[3]).length,8);
   assert.equal(specs.find(x=>x[0]==='whatsapp_qrcode')[3],true);
+  for(const [name,description,inputSchema,adminOnly,fn] of specs){
+    assert.match(name,/^whatsapp_[a-z_]+$/);assert.ok(description);assert.equal(typeof inputSchema,'object');
+    assert.equal(typeof adminOnly,'boolean');assert.equal(typeof fn,'function');
+  }
 });

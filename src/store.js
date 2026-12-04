@@ -2,8 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createCredentialProtection } from './protection.js';
 
-export function createStore(path, keyHex) {
+export function createStore(path, keyHex, { protection = createCredentialProtection() } = {}) {
   if (!/^[0-9a-f]{64}$/i.test(keyHex ?? '')) throw Error('SESSION_KEY must be 64 hex characters');
   const key = Buffer.from(keyHex, 'hex');
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -15,10 +16,10 @@ export function createStore(path, keyHex) {
   function seal(value) {
     const iv=randomBytes(12), cipher=createCipheriv('aes-256-gcm',key,iv);
     const encrypted=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
-    return Buffer.concat([iv,cipher.getAuthTag(),encrypted]);
+    return protection.protect(Buffer.concat([iv,cipher.getAuthTag(),encrypted]));
   }
   function open(value) {
-    const buf=Buffer.from(value), decipher=createDecipheriv('aes-256-gcm',key,buf.subarray(0,12));
+    const buf=protection.unprotect(value), decipher=createDecipheriv('aes-256-gcm',key,buf.subarray(0,12));
     decipher.setAuthTag(buf.subarray(12,28));
     return Buffer.concat([decipher.update(buf.subarray(28)),decipher.final()]).toString('utf8');
   }

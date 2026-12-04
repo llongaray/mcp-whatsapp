@@ -1,6 +1,7 @@
 import * as baileys from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
+import { createHash } from 'node:crypto';
 import { requireAllowed, mediaBytes } from './policy.js';
 const { BufferJSON, initAuthCreds, proto, DisconnectReason } = baileys;
 const makeSocket=baileys.makeWASocket ?? baileys.default?.default ?? baileys.default;
@@ -36,6 +37,7 @@ export function sqliteAuth(store) {
 }
 export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFactory=sqliteAuth}) {
   let socket=null, state='disconnected', qr=null, timer=null, generation=0, paused=false, attempts=0, starting=false;
+  const sendsInFlight=new Map();
   const logger=pino({level:'silent'});
   function status(){return {state,paused,qrAvailable:Boolean(qr),authorizedChats:allowed.size};}
   function cancel(){if(timer)clearTimeout(timer);timer=null;}
@@ -78,11 +80,18 @@ export function createWhatsApp({store,allowed,socketFactory=makeSocket,authFacto
     const jid=requireAllowed(number,allowed);
     if(paused)throw Error('Agent paused');
     if(state!=='connected'||!socket)throw Error('WhatsApp not connected');
+    const fingerprint=createHash('sha256').update(jid).update(JSON.stringify(payload, (_, value) => Buffer.isBuffer(value) ? value.toString('base64') : value)).digest('hex');
+    const previous=sendsInFlight.get(fingerprint);
+    if(previous)return previous;
+    const operation=(async()=>{
     try{
       const result=await socket.sendMessage(jid,payload);
       if(result?.key?.id)store.saveMessage(jid,result.key.id,Math.floor(Date.now()/1000),{fromMe:true,text:payload.text??payload.caption??'',kind:Object.keys(payload)[0]});
       store.audit('send','ok');return {id:result?.key?.id??null};
     }catch(e){store.audit('send','failed');throw e;}
+    })();
+    sendsInFlight.set(fingerprint,operation);
+    try{return await operation;}finally{sendsInFlight.delete(fingerprint);}
   }
   return {
     status,connect,disconnect,

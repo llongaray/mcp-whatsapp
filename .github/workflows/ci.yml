@@ -16,10 +16,20 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Este repositório usa objetos SHA-256; buscar o SHA do evento como
+          # ref falha no runner. A referência de branch mantém o checkout
+          # reproduzível sem depender do formato do object id.
+          ref: ${{ github.head_ref || github.ref_name }}
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
+      - name: Scan tracked files for accidental credentials
+        shell: bash
+        run: |
+          ! git grep -n -I -E 'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|Bearer [A-Za-z0-9._-]{24,}' -- ':!*.example'
